@@ -180,7 +180,7 @@ function ai_mcp_method_tools_call($id, array $params, array $server) {
     // in them could steer the client into changing the site. Such servers
     // get the same text rendering site callers get.
     if (!empty($server['allow_write_tools']) && array_diff(array_column($content, 'type'), ['text'])) {
-      $content = [['type' => 'text', 'text' => ai_tools_content_to_text($content)]];
+      $content = [['type' => 'text', 'text' => ai_tools_content_to_text($content, 'this server allows write tools')]];
     }
     // Tools report failure as a top-level 'error' key. MCP expects tool
     // execution errors to be flagged with isError so clients notice them.

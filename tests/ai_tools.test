@@ -85,6 +85,14 @@ class AIToolsRegistryTestCase extends BackdropWebTestCase {
     $decoded = json_decode($items[0]['text'], TRUE);
     $this->assertTrue(isset($decoded['error']), 'Non-image data in an image item is dropped.');
 
+    // A dropped image next to valid content leaves a note in its place.
+    $items = ai_tools_content_items(ai_tools_content_result([
+      ['type' => 'text', 'text' => 'Ticket 1'],
+      ai_tools_image_content('<html>not an image</html>', 'image/png'),
+    ]));
+    $this->assertEqual(2, count($items), 'Valid text and a note are returned.');
+    $this->assertEqual('[image dropped: not a valid image]', $items[1]['text'], 'Dropped image is replaced by a note.');
+
     // Audio items must declare an audio type.
     $items = ai_tools_content_items(ai_tools_content_result([['type' => 'audio', 'data' => base64_encode('x'), 'mimeType' => 'text/html']]));
     $this->assertEqual('text', $items[0]['type'], 'Audio item with a non-audio type is dropped.');

@@ -301,8 +301,10 @@ class AIMcpTestCase extends BackdropWebTestCase {
 
     $response = ai_mcp_method_tools_call('3', $params, $server);
 
-    $this->assertTrue(isset($response['result']), 'Response has result.');
-    $this->assertTrue($response['result']['isError'], 'isError is TRUE for unknown tool.');
+    // Unknown tools get the same protocol error as hidden or disallowed
+    // ones, so a caller cannot tell which case applies.
+    $this->assertFalse(isset($response['result']), 'Unknown tool has no result.');
+    $this->assertEqual(-32602, $response['error']['code'] ?? NULL, 'Unknown tool returns a -32602 protocol error.');
   }
 }
 
@@ -361,6 +363,7 @@ class AIMcpContentResultTestCase extends BackdropWebTestCase {
     $this->assertEqual('text', $content[0]['type'], 'Write server gets text only.');
     $this->assertTrue(strpos($content[0]['text'], 'A tiny test image.') !== FALSE, 'Text item is kept.');
     $this->assertTrue(strpos($content[0]['text'], '[image (image/png') !== FALSE, 'Image is replaced by a placeholder.');
+    $this->assertTrue(strpos($content[0]['text'], 'this server allows write tools') !== FALSE, 'Placeholder says why the image is missing.');
 
     $image_tool = ['operation' => 'read', 'image_input' => TRUE];
     $this->assertFalse(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Write server does not offer image-reading tools.');

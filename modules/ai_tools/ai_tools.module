@@ -325,8 +325,10 @@ function ai_tools_is_content_result($result) {
 /**
  * Returns the valid content items of a content result.
  *
- * Malformed items are dropped and logged. If nothing valid is left, a single
- * text item holding an error is returned, so callers always get content.
+ * Malformed items are dropped and logged. An image that is not a valid image
+ * is replaced by a short text note, so the caller can tell it was lost. If
+ * nothing valid is left, a single text item holding an error is returned, so
+ * callers always get content.
  *
  * @param array $result
  *   A result built with ai_tools_content_result().
@@ -338,13 +340,25 @@ function ai_tools_is_content_result($result) {
  */
 function ai_tools_content_items(array $result, $name = '') {
   $items = [];
+  $valid = 0;
   foreach ($result['#ai_tools_content'] as $item) {
     $type = is_array($item) && isset($item['type']) ? $item['type'] : NULL;
     if ($type === 'text' && isset($item['text']) && is_string($item['text'])) {
       $items[] = ['type' => 'text', 'text' => $item['text']];
+      $valid++;
     }
-    elseif ($type === 'image' && ($image = _ai_tools_clean_image_item($item))) {
-      $items[] = $image;
+    elseif ($type === 'image') {
+      $image = _ai_tools_clean_image_item($item);
+      if ($image) {
+        $items[] = $image;
+        $valid++;
+      }
+      else {
+        $items[] = ['type' => 'text', 'text' => '[image dropped: not a valid image]'];
+        watchdog('ai_tools', 'Tool @name returned an image that is not a valid image; it was dropped.', [
+          '@name' => $name,
+        ], WATCHDOG_WARNING);
+      }
     }
     elseif ($type === 'audio' && !empty($item['data']) && is_string($item['data']) && isset($item['mimeType']) && is_string($item['mimeType']) && strpos($item['mimeType'], 'audio/') === 0) {
       $items[] = [
@@ -352,6 +366,7 @@ function ai_tools_content_items(array $result, $name = '') {
         'data' => $item['data'],
         'mimeType' => $item['mimeType'],
       ];
+      $valid++;
     }
     else {
       watchdog('ai_tools', 'Tool @name returned a malformed content item; it was dropped.', [
@@ -359,7 +374,8 @@ function ai_tools_content_items(array $result, $name = '') {
       ], WATCHDOG_WARNING);
     }
   }
-  if (empty($items)) {
+  if ($valid === 0) {
+    $items = [];
     $items[] = [
       'type' => 'text',
       'text' => json_encode(['error' => 'Tool returned no valid content.']),
@@ -409,12 +425,14 @@ function _ai_tools_clean_image_item(array $item) {
  *
  * @param array $items
  *   Content items from ai_tools_content_items().
+ * @param string $reason
+ *   Why images and audio are left out, shown in each placeholder.
  *
  * @return string
  *   Text items joined by blank lines, with a placeholder for each image or
  *   audio item.
  */
-function ai_tools_content_to_text(array $items) {
+function ai_tools_content_to_text(array $items, $reason = 'this caller only accepts text') {
   $parts = [];
   foreach ($items as $item) {
     if ($item['type'] === 'text') {
@@ -423,7 +441,7 @@ function ai_tools_content_to_text(array $items) {
     else {
       // Base64 is about 4/3 of the raw size.
       $bytes = (int) floor(strlen($item['data']) * 3 / 4);
-      $parts[] = '[' . $item['type'] . ' (' . $item['mimeType'] . ', ' . format_size($bytes) . ') not included: this caller only accepts text]';
+      $parts[] = '[' . $item['type'] . ' (' . $item['mimeType'] . ', ' . format_size($bytes) . ') not included: ' . $reason . ']';
     }
   }
   return implode("\n\n", $parts);

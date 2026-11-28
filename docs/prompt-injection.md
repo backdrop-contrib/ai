@@ -102,3 +102,9 @@ Any other code that reads an image for a model must:
 - Use separate servers for reading and writing. A read-only server can return
   images and untrusted content; a write-enabled server should only expose the
   tools it needs, through the **Allowed tools** list.
+
+The separation works per server. A client connected to a read-only server
+and a write-enabled server at the same time can read an image on one and call
+write tools on the other. The site cannot see that, so the client's own
+approval prompts are the only protection. Connect a client that reads
+untrusted content to read-only servers only, or keep its tool approvals on.

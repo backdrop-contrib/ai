@@ -176,6 +176,12 @@ function ai_mcp_method_tools_call($id, array $params, array $server) {
   try {
     // Content items pass through as they are, so a tool can return images.
     $content = ai_tools_dispatch_content($tool_name, $arguments);
+    // A server that can write never receives images or audio: instructions
+    // in them could steer the client into changing the site. Such servers
+    // get the same text rendering site callers get.
+    if (!empty($server['allow_write_tools']) && array_diff(array_column($content, 'type'), ['text'])) {
+      $content = [['type' => 'text', 'text' => ai_tools_content_to_text($content)]];
+    }
     // Tools report failure as a top-level 'error' key. MCP expects tool
     // execution errors to be flagged with isError so clients notice them.
     $is_error = FALSE;

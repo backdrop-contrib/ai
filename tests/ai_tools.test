@@ -45,7 +45,8 @@ class AIToolsRegistryTestCase extends BackdropWebTestCase {
     $this->assertEqual('A tiny test image.', $content[0]['text'], 'Text item kept.');
     $this->assertEqual('image', $content[1]['type'], 'Image item kept.');
     $this->assertEqual('image/png', $content[1]['mimeType'], 'Image MIME type kept.');
-    $this->assertEqual(ai_agent_test_png_bytes(), base64_decode($content[1]['data']), 'Image data is the base64 of the original bytes.');
+    $size = getimagesizefromstring(base64_decode($content[1]['data']));
+    $this->assertTrue($size && $size[0] === 1 && $size[1] === 1, 'Image data is the re-encoded 1x1 image.');
 
     // Text-only callers get the text and a placeholder, never the base64.
     $text = ai_tools_dispatch('test_image_content', []);
@@ -61,6 +62,45 @@ class AIToolsRegistryTestCase extends BackdropWebTestCase {
 
     // Errors still come back as the same JSON as before.
     $this->assertEqual(json_encode(['error' => 'Unknown tool: no_such_tool_xyz']), ai_tools_dispatch('no_such_tool_xyz', []), 'Unknown tool error unchanged.');
+  }
+
+  /**
+   * Tests that image content items are validated and re-encoded.
+   */
+  public function testImageContentCleaning() {
+    $png = ai_agent_test_png_bytes();
+
+    // Bytes appended after the image are dropped by re-encoding.
+    $payload = '<?php echo "payload"; ?>';
+    $items = ai_tools_content_items(ai_tools_content_result([ai_tools_image_content($png . $payload, 'image/png')]));
+    $this->assertEqual('image', $items[0]['type'], 'Image with trailing bytes is kept as an image.');
+    $this->assertTrue(strpos(base64_decode($items[0]['data']), 'payload') === FALSE, 'Trailing bytes are removed.');
+
+    // The declared type is not trusted; the sniffed type is used.
+    $items = ai_tools_content_items(ai_tools_content_result([ai_tools_image_content($png, 'text/html')]));
+    $this->assertEqual('image/png', $items[0]['mimeType'], 'Declared MIME type is replaced by the real one.');
+
+    // Data that is not an image is dropped.
+    $items = ai_tools_content_items(ai_tools_content_result([ai_tools_image_content('<html>not an image</html>', 'image/png')]));
+    $decoded = json_decode($items[0]['text'], TRUE);
+    $this->assertTrue(isset($decoded['error']), 'Non-image data in an image item is dropped.');
+
+    // Audio items must declare an audio type.
+    $items = ai_tools_content_items(ai_tools_content_result([['type' => 'audio', 'data' => base64_encode('x'), 'mimeType' => 'text/html']]));
+    $this->assertEqual('text', $items[0]['type'], 'Audio item with a non-audio type is dropped.');
+  }
+
+  /**
+   * Tests the shared write and image-input tool checks.
+   */
+  public function testToolClassification() {
+    $this->assertTrue(ai_tools_is_write_tool([]), 'A tool with no operation is a write.');
+    $this->assertTrue(ai_tools_is_write_tool(['operation' => 'write']), 'operation=write is a write.');
+    $this->assertTrue(ai_tools_is_write_tool(['operation' => 'read', 'destructive' => TRUE]), 'A destructive tool is a write.');
+    $this->assertFalse(ai_tools_is_write_tool(['operation' => 'read']), 'operation=read is not a write.');
+    $this->assertFalse(ai_tools_is_write_tool(['operation' => 'propose']), 'operation=propose is not a write.');
+    $this->assertTrue(ai_tools_tool_reads_images(['image_input' => TRUE]), 'image_input marks a tool that reads images.');
+    $this->assertFalse(ai_tools_tool_reads_images(['operation' => 'read']), 'Tools do not read images by default.');
   }
 
   public function testToolExplorerLoadsWithModels() {

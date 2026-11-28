@@ -45,16 +45,10 @@ function _ai_mcp_tool_to_mcp_schema($tool_key, array $tool) {
 /**
  * Whether a tool can change site state.
  *
- * Fails closed: anything not explicitly a read-type operation counts as a
- * write. 'propose' tools only queue a proposal for a person to review, so
- * they are not treated as writes.
+ * @see ai_tools_is_write_tool()
  */
 function ai_mcp_tool_is_write(array $tool) {
-  if (!empty($tool['destructive'])) {
-    return TRUE;
-  }
-  $operation = isset($tool['operation']) ? (string) $tool['operation'] : '';
-  return !in_array($operation, ['explain', 'read', 'transform', 'propose'], TRUE);
+  return ai_tools_is_write_tool($tool);
 }
 
 /**
@@ -64,6 +58,9 @@ function ai_mcp_tool_is_write(array $tool) {
  * any confirmation is left to the client. So write tools are only exposed
  * when the server explicitly opts in with 'allow_write_tools', and the
  * per-server allowlist (when set) still applies on top.
+ *
+ * A server that allows write tools never offers tools that read images: text
+ * in an image could otherwise steer the client into changing the site.
  */
 function ai_mcp_server_allows_tool(array $server, $tool_key, array $tool) {
   $allowed = isset($server['tools']) ? array_filter((array) $server['tools']) : [];
@@ -71,6 +68,9 @@ function ai_mcp_server_allows_tool(array $server, $tool_key, array $tool) {
     return FALSE;
   }
   if (ai_mcp_tool_is_write($tool) && empty($server['allow_write_tools'])) {
+    return FALSE;
+  }
+  if (ai_tools_tool_reads_images($tool) && !empty($server['allow_write_tools'])) {
     return FALSE;
   }
   return TRUE;

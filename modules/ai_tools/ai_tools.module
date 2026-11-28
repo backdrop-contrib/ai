@@ -139,6 +139,43 @@ function ai_tools_requirements_met($requirements) {
 }
 
 /**
+ * Whether a tool can change the site.
+ *
+ * Only 'read', 'explain', 'transform' and 'propose' tools are read-only.
+ * Any other operation, a missing one, or a 'destructive' flag makes the tool
+ * a write, so a tool that forgets to declare itself fails closed.
+ *
+ * @param array $tool
+ *   A tool definition from ai_tools_get_tools().
+ *
+ * @return bool
+ *   TRUE when the tool counts as a write.
+ */
+function ai_tools_is_write_tool(array $tool) {
+  if (!empty($tool['destructive'])) {
+    return TRUE;
+  }
+  $operation = isset($tool['operation']) ? (string) $tool['operation'] : '';
+  return !in_array($operation, ['explain', 'read', 'transform', 'propose'], TRUE);
+}
+
+/**
+ * Whether a tool returns what a model read in an image.
+ *
+ * Text in an image can carry injected instructions, so these tools are kept
+ * out of any run that can also write without a person approving it.
+ *
+ * @param array $tool
+ *   A tool definition from ai_tools_get_tools().
+ *
+ * @return bool
+ *   TRUE when the tool declares 'image_input'.
+ */
+function ai_tools_tool_reads_images(array $tool) {
+  return !empty($tool['image_input']);
+}
+
+/**
  * Dispatches a tool call by name and returns a JSON-encoded result string.
  *
  * Use this for callers that can only pass text back to a model, such as
@@ -199,12 +236,20 @@ function ai_tools_dispatch_content($name, array $arguments) {
  * Wraps content items as a tool result.
  *
  * Return this from a tool executor to hand back images or a mix of text and
- * images. Build image items with ai_tools_image_content().
+ * images. Build image items with ai_tools_image_content_from_file().
+ *
+ * Images are a prompt-injection channel: a model reads any text drawn in
+ * them. MCP servers that allow write tools get a text placeholder instead of
+ * the image. See docs/prompt-injection.md in the ai module.
  *
  * @code
+ * $image = ai_tools_image_content_from_file($file);
+ * if (!$image) {
+ *   return ['error' => 'Image not available.'];
+ * }
  * return ai_tools_content_result([
  *   ['type' => 'text', 'text' => json_encode(['fid' => $file->fid])],
- *   ai_tools_image_content(file_get_contents($file->uri), $file->filemime),
+ *   $image,
  * ]);
  * @endcode
  *
@@ -236,6 +281,32 @@ function ai_tools_image_content($data, $mime_type) {
     'data' => base64_encode($data),
     'mimeType' => $mime_type,
   ];
+}
+
+/**
+ * Builds an image content item from a file the current user may view.
+ *
+ * The image is loaded with AIImageHelper::loadInputImage(), so only real
+ * png, jpeg, gif and webp files under the size limit are accepted.
+ *
+ * @param object $file
+ *   A file entity.
+ *
+ * @return array|null
+ *   A content item for ai_tools_content_result(), or NULL when the current
+ *   user may not view the file or it is not a supported image.
+ */
+function ai_tools_image_content_from_file($file) {
+  if (!is_object($file) || empty($file->uri) || !file_access('view', $file)) {
+    return NULL;
+  }
+  try {
+    $image = AIImageHelper::loadInputImage($file->uri);
+  }
+  catch (\InvalidArgumentException $e) {
+    return NULL;
+  }
+  return ai_tools_image_content($image['data'], $image['mime']);
 }
 
 /**
@@ -272,9 +343,12 @@ function ai_tools_content_items(array $result, $name = '') {
     if ($type === 'text' && isset($item['text']) && is_string($item['text'])) {
       $items[] = ['type' => 'text', 'text' => $item['text']];
     }
-    elseif (($type === 'image' || $type === 'audio') && !empty($item['data']) && is_string($item['data']) && !empty($item['mimeType']) && is_string($item['mimeType'])) {
+    elseif ($type === 'image' && ($image = _ai_tools_clean_image_item($item))) {
+      $items[] = $image;
+    }
+    elseif ($type === 'audio' && !empty($item['data']) && is_string($item['data']) && isset($item['mimeType']) && is_string($item['mimeType']) && strpos($item['mimeType'], 'audio/') === 0) {
       $items[] = [
-        'type' => $type,
+        'type' => 'audio',
         'data' => $item['data'],
         'mimeType' => $item['mimeType'],
       ];
@@ -292,6 +366,42 @@ function ai_tools_content_items(array $result, $name = '') {
     ];
   }
   return $items;
+}
+
+/**
+ * Validates and re-encodes an image content item.
+ *
+ * The image goes through AIImageHelper::loadInputImage(), which sniffs the
+ * real type and enforces the size limit, then is re-encoded to drop metadata
+ * and any non-image bytes. The declared mimeType is not trusted.
+ *
+ * @param array $item
+ *   An image content item with base64 'data'.
+ *
+ * @return array|null
+ *   The cleaned item, or NULL when the data is not a supported image.
+ */
+function _ai_tools_clean_image_item(array $item) {
+  if (empty($item['data']) || !is_string($item['data'])) {
+    return NULL;
+  }
+  try {
+    // The type in this data URL is a placeholder: loadInputImage() sniffs
+    // the decoded bytes and ignores it.
+    $image = AIImageHelper::loadInputImage('data:image/png;base64,' . $item['data']);
+  }
+  catch (\InvalidArgumentException $e) {
+    return NULL;
+  }
+  $clean = AIImageHelper::reencode($image['data'], $image['mime']);
+  if (!$clean) {
+    return NULL;
+  }
+  return [
+    'type' => 'image',
+    'data' => base64_encode($clean['data']),
+    'mimeType' => $clean['mime'],
+  ];
 }
 
 /**

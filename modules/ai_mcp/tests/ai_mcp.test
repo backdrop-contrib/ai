@@ -333,7 +333,8 @@ class AIMcpContentResultTestCase extends BackdropWebTestCase {
     $this->assertEqual('text', $content[0]['type'], 'First item is text.');
     $this->assertEqual('image', $content[1]['type'], 'Second item is an image.');
     $this->assertEqual('image/png', $content[1]['mimeType'], 'Image has its MIME type.');
-    $this->assertEqual(ai_agent_test_png_bytes(), base64_decode($content[1]['data']), 'Image data round-trips.');
+    $size = getimagesizefromstring(base64_decode($content[1]['data']));
+    $this->assertTrue($size && $size[0] === 1 && $size[1] === 1, 'Image data is the re-encoded 1x1 image.');
     $this->assertFalse($response['result']['isError'], 'Image result is not an error.');
 
     $response = ai_mcp_method_tools_call('2', ['name' => 'test_echo_message', 'arguments' => ['message' => 'hi']], $server);
@@ -346,5 +347,24 @@ class AIMcpContentResultTestCase extends BackdropWebTestCase {
 
     $response = ai_mcp_method_tools_call('3', ['name' => 'test_image_content', 'arguments' => ['malformed' => TRUE]], $server);
     $this->assertTrue($response['result']['isError'], 'Malformed content result is flagged as an error.');
+  }
+
+  /**
+   * Tests that servers allowing write tools never receive images.
+   */
+  public function testWriteServerGetsNoImages() {
+    $server = ['id' => 'test', 'label' => 'Test', 'tools' => [], 'allow_write_tools' => TRUE, 'auth_key_hash' => ai_mcp_hash_token('x')];
+
+    $response = ai_mcp_method_tools_call('1', ['name' => 'test_image_content', 'arguments' => []], $server);
+    $content = $response['result']['content'];
+    $this->assertEqual(1, count($content), 'Write server gets a single item.');
+    $this->assertEqual('text', $content[0]['type'], 'Write server gets text only.');
+    $this->assertTrue(strpos($content[0]['text'], 'A tiny test image.') !== FALSE, 'Text item is kept.');
+    $this->assertTrue(strpos($content[0]['text'], '[image (image/png') !== FALSE, 'Image is replaced by a placeholder.');
+
+    $image_tool = ['operation' => 'read', 'image_input' => TRUE];
+    $this->assertFalse(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Write server does not offer image-reading tools.');
+    $server['allow_write_tools'] = FALSE;
+    $this->assertTrue(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Read-only server offers image-reading tools.');
   }
 }

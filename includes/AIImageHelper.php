@@ -200,6 +200,46 @@ class AIImageHelper {
   }
 
   /**
+   * Re-encode an image so only its pixels are kept.
+   *
+   * Decoding and encoding again drops metadata (EXIF, XMP, comments) and any
+   * non-image bytes appended to the file. Text drawn in the pixels survives,
+   * so this is hygiene, not a defense against prompt injection.
+   *
+   * @param string $data
+   *   Binary image data, as returned by loadInputImage().
+   * @param string $mime
+   *   The image MIME type, as returned by loadInputImage().
+   *
+   * @return array|null
+   *   An array with 'data' and 'mime', or NULL when the image cannot be
+   *   decoded. GIF and WebP without encoder support become PNG.
+   */
+  public static function reencode(string $data, string $mime): ?array {
+    $image = function_exists('imagecreatefromstring') ? @imagecreatefromstring($data) : FALSE;
+    if (!$image) {
+      return NULL;
+    }
+    ob_start();
+    if ($mime === 'image/jpeg') {
+      $ok = imagejpeg($image, NULL, 90);
+    }
+    elseif ($mime === 'image/webp' && function_exists('imagewebp')) {
+      $ok = imagewebp($image, NULL, 90);
+    }
+    else {
+      imagesavealpha($image, TRUE);
+      $ok = imagepng($image);
+      $mime = 'image/png';
+    }
+    $output = ob_get_clean();
+    if (!$ok || $output === '' || $output === FALSE) {
+      return NULL;
+    }
+    return ['data' => $output, 'mime' => $mime];
+  }
+
+  /**
    * Map a stream URI or a URL of this site's files to a stream URI.
    *
    * @param string $source

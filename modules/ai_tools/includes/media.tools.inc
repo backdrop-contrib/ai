@@ -37,6 +37,9 @@ function ai_tools_media_definitions() {
       'module' => 'ai_tools',
       'category' => 'media',
       'operation' => 'read',
+      // Returns what a model read in the image, which can carry injected
+      // instructions.
+      'image_input' => TRUE,
       // Each call is a paid provider request, so it needs its own permission.
       'permission' => 'use ai image to text tool',
     ],

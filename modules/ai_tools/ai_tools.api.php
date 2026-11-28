@@ -26,13 +26,22 @@
  *   - execute: (required) Name of a function that receives the decoded
  *     arguments array and returns a JSON-encodable value or a JSON string.
  *     Return ['error' => '...'] on failure; exceptions are caught and
- *     returned to the model as an error.
+ *     returned to the model as an error. To return an image (or a mix of
+ *     text and images), return ai_tools_content_result() with items built by
+ *     ai_tools_image_content_from_file(). Read-only MCP servers receive the
+ *     image itself; MCP servers that allow write tools, and callers that
+ *     only accept text, get the text items and a placeholder.
  *   - operation: What the tool does. Agents run 'read' and 'propose' tools
  *     without approval; MCP also treats 'explain' and 'transform' as
  *     read-only. Any other value, or a missing one, is treated as 'write' and
  *     needs approval before it runs.
  *   - destructive: (optional) TRUE when the tool deletes or overwrites data.
  *     Always requires approval, whatever 'operation' says. Defaults to FALSE.
+ *   - image_input: (optional) TRUE when the tool returns what a model read
+ *     in an image, such as OCR text or generated alt text. Text in an image
+ *     can carry injected instructions, so these tools are not offered where
+ *     write tools run without approval: MCP servers that allow write tools,
+ *     and Tool Explorer runs that allow write tools. Defaults to FALSE.
  *   - permission: (optional) Permission the current user needs. Tools the
  *     user lacks it for are left out of the registry.
  *   - requirements: (optional) Callable returning TRUE when the tool may be

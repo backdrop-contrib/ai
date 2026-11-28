@@ -13,6 +13,7 @@ covers setup and use of the bundled features.
 
 - [Provider architecture](PROVIDERS.md)
 - [Privacy and data handling](privacy.md)
+- [Tools, write access and prompt injection](prompt-injection.md)
 - [Rate limiting](rate-limiting.md)
 - [Shared site context](site-context.md)
 - [HTML to Markdown for AI context](html-to-markdown.md)

@@ -140,6 +140,7 @@ function ai_mcp_server_form(array $form, array &$form_state, $server = NULL) {
     $desc = isset($fn['description']) ? $fn['description'] : '';
     $tool_options[$key] = '<strong>' . check_plain($name) . '</strong>'
       . (ai_mcp_tool_is_write($tool) ? ' <em>(' . t('writes') . ')</em>' : '')
+      . (ai_tools_tool_reads_images($tool) ? ' <em>(' . t('reads images') . ')</em>' : '')
       . (empty($desc) ? '' : ' — ' . check_plain(truncate_utf8($desc, 80, TRUE, TRUE)));
   }
 
@@ -158,7 +159,7 @@ function ai_mcp_server_form(array $form, array &$form_state, $server = NULL) {
     '#type'          => 'checkbox',
     '#title'         => t('Allow write tools'),
     '#default_value' => !$is_new && !empty($server['allow_write_tools']),
-    '#description'   => t('MCP has no approval step on this site: when a client calls a tool, it runs immediately, and any confirmation is up to the client. Leave this off to expose only read-only tools, so a client that has been misled (for example by instructions hidden in content it read) cannot change the site. Tools marked <em>(writes)</em> are only available when this is on.'),
+    '#description'   => t('MCP has no approval step on this site: when a client calls a tool, it runs immediately, and any confirmation is up to the client. Leave this off to expose only read-only tools, so a client that has been misled (for example by instructions hidden in content it read) cannot change the site. Tools marked <em>(writes)</em> are only available when this is on. When it is on, tools marked <em>(reads images)</em> are not available and tools return a text placeholder instead of images, because text in an image could tell the client to change the site.'),
   ];
 
   $form['actions'] = ['#type' => 'actions'];

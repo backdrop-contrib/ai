@@ -513,6 +513,25 @@ function ai_menu_local_tasks_alter(&$data, $router_item, $root_path) {
       }
     }
   }
+  // Add an action to add a key key.
+  if ($root_path === 'admin/config/ai/settings' && !empty($router_item['path']) ) {
+    backdrop_add_library('system', 'backdrop.ajax');
+    $data['actions']['output'][] = array(
+      '#theme' => 'menu_local_task',
+      '#link' => array(
+        'title' => t('Import new key'),
+        'href' => 'admin/config/system/keys/add',
+        'localized_options' => array(
+          'attributes' => array(
+            'title' => t('Add content'),
+            'class' => array('use-ajax'),
+            'data-dialog' => TRUE,
+            'data-dialog-options' => json_encode(array('width' => 700)),
+          ),
+        ),
+      )
+    );
+  }
 }
 
 /**

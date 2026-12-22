@@ -477,6 +477,14 @@ function ai_add_providers_form($form, &$form_state) {
     '#type' => 'submit',
     '#value' => t('Add Provider'),
   ];
+  $form['actions']['cancel'] = [
+    '#type' => 'link',
+    '#title' => t('Cancel'),
+    '#href' => '',
+    '#attributes' => [
+      'class' => ['button', 'button-secondary', 'form-submit', 'dialog-cancel'],
+    ],
+  ];
 
   return $form;
 }

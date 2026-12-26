@@ -186,11 +186,25 @@
 .ai-capability-matrix-wrapper {
   max-height: 60vh;
   overflow: auto;
+  position: relative;
 }
 .ai-capability-matrix,
 .ai-capability-overview {
   width: 100%;
   margin: 0;
+}
+.ai-capability-matrix thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.ai-capability-matrix thead th:first-child,
+.ai-capability-matrix tbody tr > :first-child {
+  position: sticky;
+  left: 0;
+}
+.ai-capability-matrix tbody tr > :first-child {
+  background-color: #fff;
 }
 .ai-capability-matrix th.ai-capability-col,
 .ai-capability-matrix td.ai-capability-cell,

@@ -917,6 +917,7 @@ function theme_ai_capability_matrix($variables) {
   $output = theme('table', [
     'header' => $header,
     'rows' => $rows,
+    'sticky' => FALSE,
     'attributes' => ['class' => ['ai-capability-matrix']],
   ]);
 

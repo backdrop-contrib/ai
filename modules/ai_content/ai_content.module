@@ -142,6 +142,18 @@ function _ai_content_limit_text($value, $limit = 30000) {
 }
 
 /**
+ * Lists the tones editors can choose from, keyed by the wording sent to the AI.
+ */
+function _ai_content_tones() {
+  $tones = array_filter(array_map('trim', preg_split('/\R/', (string) config_get('ai_content.settings', 'tones'))), 'strlen');
+  if (!$tones) {
+    // Sites that have not saved a list yet.
+    $tones = ['Friendly', 'Professional', 'Helpful', 'High school level reader', 'College level reader', "Explain like I'm 5"];
+  }
+  return array_combine($tones, $tones);
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -304,6 +316,15 @@ function ai_content_settings_form($form, &$form_state) {
     '#options' => ai_model_options_with_default($moderation_models, 'moderation'),
     '#default_value' => (string) $config->get('text_analysis_model'),
     '#description' => t('Select the moderation model to use for text analysis.'),
+  ];
+
+  $form['features']['tones'] = [
+    '#type' => 'textarea',
+    '#title' => t('Content tones'),
+    '#default_value' => implode("\n", _ai_content_tones()),
+    '#description' => t('The tones editors can choose from when they adjust text. Enter one per line. The wording is sent to the AI as written.'),
+    '#rows' => 8,
+    '#required' => TRUE,
   ];
 
   $form['features']['tone_adjustment'] = [
@@ -548,14 +569,7 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
             '#type' => 'select',
             '#title' => t('Choose tone'),
             '#description' => t('Adjust/reword the body content to match the target audience.'),
-            '#options' => [
-              'friendly' => t('Friendly'),
-              'professional' => t('Professional'),
-              'helpful' => t('Helpful'),
-              'high_school' => t('High school level reader'),
-              'college' => t('College level reader'),
-              'explain_5' => t('Explain like I\'m 5'),
-            ],
+            '#options' => _ai_content_tones(),
           ],
         ],
       ],
@@ -778,7 +792,7 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
   $target_field = !empty($form_state['values']['target_field']) ? $form_state['values']['target_field'] : '__full_node__';
   if (!empty($target_field)) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
-    $tone = isset($form_state['values']['tone']) ? str_replace('_', ' ', $form_state['values']['tone']) : '';
+    $tone = isset($form_state['values']['tone']) ? $form_state['values']['tone'] : '';
 
     if (!empty($target_field_value)) {
       // Fetch settings for tone adjustment.

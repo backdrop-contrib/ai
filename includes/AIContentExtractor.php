@@ -16,6 +16,8 @@ class AIContentExtractor {
       'revision_id' => TRUE,
       'bundle' => TRUE,
       'actions' => TRUE,
+      // Paragraphs widget buttons (Edit, Collapse, Remove).
+      'paragraph_bundle_header' => TRUE,
       'add_more' => TRUE,
       'remove' => TRUE,
       'open' => TRUE,

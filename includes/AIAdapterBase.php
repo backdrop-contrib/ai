@@ -275,6 +275,10 @@ abstract class AIAdapterBase implements AIProviderClient {
       $id = isset($q['id']) ? (string) $q['id'] : ('q' . $idx);
       $type = isset($q['type']) ? (string) $q['type'] : 'boolean';
       $raw = $indexed_raw[$id] ?? ($raw_decisions[$idx] ?? []);
+      // Never invent an answer; callers must be able to detect the failure.
+      if (!is_array($raw) || !isset($raw['answer'])) {
+        throw new \RuntimeException(sprintf('The model returned no answer for question "%s".', $id));
+      }
 
       $probability = isset($raw['probability']) && is_numeric($raw['probability']) ? (float) $raw['probability'] : 0.5;
       $probability = max(0.0, min(1.0, $probability));

@@ -2002,20 +2002,22 @@ function ai_default_model(array $grouped, $preferred = NULL, array $fallbacks = 
       }
     }
   }
-  // If no explicit fallback matched, prioritize common modern flagship models.
-  $flagships = [
-    '/gpt-4o(?:-mini)?$/i',
-    '/claude-3-(?:7|5)-sonnet/i',
-    '/gemini-2\.0-flash/i',
-    '/llama-3\.[123]-(?:70b|8b)/i',
-    '/mistral-large/i',
-  ];
-  foreach ($flagships as $pattern) {
-    foreach (array_keys($flat) as $key) {
-      if (preg_match($pattern, $key)) {
-        return $key;
-      }
+  // Nothing was chosen, so take the first model the catalog knows is current.
+  // Dated snapshots often lack a release date and status in the catalog.
+  $unknown = NULL;
+  foreach (array_keys($flat) as $key) {
+    list($provider, $model) = ai_parse_model_id((string) $key);
+    $entry = ai_model_catalog_entry($provider, $model);
+    if ($entry && $entry['status'] === 'deprecated') {
+      continue;
     }
+    if ($entry && $entry['release_date'] !== '') {
+      return $key;
+    }
+    $unknown = $unknown ?? $key;
+  }
+  if ($unknown !== NULL) {
+    return $unknown;
   }
   reset($flat);
   return key($flat);

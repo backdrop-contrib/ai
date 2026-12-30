@@ -132,42 +132,8 @@ function ai_tools_explorer_form($form, &$form_state) {
  * Chooses a useful default model for tool-calling tests.
  */
 function ai_tools_explorer_default_model(array $models_grouped) {
-  $preferred = [
-    'openai/gpt-4o-mini',
-    'openai/gpt-4.1-mini',
-    'openai/gpt-4o',
-    'openai/gpt-4.1',
-    'anthropic/claude-haiku-4-5-20251001',
-    'google_gemini/models/gemini-2.5-flash',
-    'groq/llama-3.3-70b-versatile',
-    'openrouter/openai/gpt-4o-mini',
-    'ollama/llama3.1:8b',
-  ];
-
-  foreach ($preferred as $model_id) {
-    foreach ($models_grouped as $group) {
-      if (is_array($group) && isset($group[$model_id])) {
-        return $model_id;
-      }
-    }
-  }
-
-  foreach ($models_grouped as $provider_label => $group) {
-    if ($provider_label === 'AWS Bedrock') {
-      continue;
-    }
-    if (is_array($group) && !empty($group)) {
-      return key($group);
-    }
-  }
-
-  foreach ($models_grouped as $group) {
-    if (is_array($group) && !empty($group)) {
-      return key($group);
-    }
-  }
-
-  return NULL;
+  $preferred = ai_site_default_model('tool_calling') ?: ai_site_default_model('chat');
+  return ai_default_model($models_grouped, $preferred) ?: NULL;
 }
 
 /**

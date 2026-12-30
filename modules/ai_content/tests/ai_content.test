@@ -90,4 +90,19 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
     config_set('ai_content.settings', 'tone_adjustment_max_tokens', 2048);
     $this->assertTrue(strpos($this->press($long, 'Adjust tone'), 'may be cut off') !== FALSE, 'The editor is warned when the setting is too low.');
   }
+
+  /**
+   * The saved tone list is offered by the tone tool.
+   */
+  public function testToneList() {
+    $this->assertTrue(isset(_ai_content_tones()['Friendly']), 'The default tones are available.');
+
+    config_set('ai_content.settings', 'tones', "Whimsical\r\n\r\n Calm & clear ");
+    $this->assertEqual(array_values(_ai_content_tones()), ['Whimsical', 'Calm & clear'], 'The saved list replaces the default tones.');
+
+    $this->backdropGet('node/add/post');
+    foreach (['tone'] as $name) {
+      $this->assertTrue($this->xpath('//select[@name=:name]/option[@value="Whimsical"]', [':name' => $name]), format_string('@name offers a tone from the saved list.', ['@name' => $name]));
+    }
+  }
 }

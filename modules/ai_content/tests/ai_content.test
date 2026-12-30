@@ -64,4 +64,30 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
     $this->assertEqual(['Elephants', 'Wildlife', 'Africa'], _ai_content_parse_terms("1. Elephants, Wildlife\n- Africa, elephants."), 'List markers, duplicates and end punctuation are removed.');
   }
 
+  /**
+   * Paragraph text is sent without button labels, and long text is not cut early.
+   */
+  public function testParagraphTextAndLength() {
+    $chunks = [];
+    AIContentExtractor::collectTextRecursive([[
+      'paragraph_bundle_header' => ['inner_actions' => ['edit_button' => 'Edit']],
+      'field_text' => ['und' => [['value' => '<p>Paragraph text.</p>']]],
+    ]], $chunks);
+    $this->assertEqual($chunks, ['Paragraph text.'], 'Only the paragraph text is collected.');
+
+    $this->assertEqual(mb_strlen(_ai_content_limit_text(str_repeat('a', 20000))), 20000, 'A long page is sent in full.');
+    $this->assertFalse(backdrop_get_messages('warning'), 'No warning is shown for text that fits.');
+    $this->assertEqual(mb_strlen(_ai_content_limit_text(str_repeat('a', 30001))), 30000, 'Very long text is cut at the limit.');
+    $this->assertTrue(backdrop_get_messages('warning'), 'The editor is told that text was cut.');
+  }
+
+  /**
+   * Editors are warned when an adjusted text will not fit in the reply.
+   */
+  public function testToneLengthWarning() {
+    $long = str_repeat('Elephants eat grass. ', 500);
+    $this->assertFalse(strpos($this->press($long, 'Adjust tone'), 'may be cut off') !== FALSE, 'The default setting has room for a long page.');
+    config_set('ai_content.settings', 'tone_adjustment_max_tokens', 2048);
+    $this->assertTrue(strpos($this->press($long, 'Adjust tone'), 'may be cut off') !== FALSE, 'The editor is warned when the setting is too low.');
+  }
 }

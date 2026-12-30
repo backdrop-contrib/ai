@@ -130,6 +130,18 @@ function _ai_content_term_buttons(array $terms, array $form) {
 }
 
 /**
+ * Prepares text for a prompt, and tells the editor if it had to be cut.
+ */
+function _ai_content_limit_text($value, $limit = 30000) {
+  $text = AIContentExtractor::htmlToMarkdown($value);
+  if (mb_strlen($text) > $limit) {
+    backdrop_set_message(t('This content is too long to send in full. Only the first @count characters were used.', ['@count' => number_format($limit)]), 'warning');
+    $text = mb_substr($text, 0, $limit);
+  }
+  return $text;
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -337,8 +349,8 @@ function ai_content_settings_form($form, &$form_state) {
   $form['features']['tone_adjustment_settings']['tone_adjustment_max_tokens'] = [
     '#type' => 'number',
     '#title' => t('Max Tokens'),
-    '#default_value' => $config->get('tone_adjustment_max_tokens') ?? 2048,
-    '#description' => t('The maximum number of tokens to include in the output.'),
+    '#default_value' => $config->get('tone_adjustment_max_tokens') ?? 8192,
+    '#description' => t('The maximum number of tokens to include in the output. The result is about as long as the original text, at roughly 4 characters per token. Check that your model allows this many.'),
   ];
 
 
@@ -772,11 +784,17 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
       // Fetch settings for tone adjustment.
       $model = _ai_content_resolve_model('tone_adjustment_model');
       $temperature = $content_config->get('tone_adjustment_temperature') ?? 0.7;
-      $max_tokens = $content_config->get('tone_adjustment_max_tokens') ?? 2048;
+      $max_tokens = $content_config->get('tone_adjustment_max_tokens') ?? 8192;
       $prompt = $content_config->get('tone_adjustment_prompt') ?? 'Change the tone of the following text to be {{ tone }} using the same language as the input text.';
 
+      // The result is about as long as the source, at roughly 4 characters per token.
+      $source = _ai_content_limit_text($target_field_value);
+      if (mb_strlen($source) / 4 > $max_tokens) {
+        backdrop_set_message(t('The result may be cut off, because this text is longer than the tone adjustment Max Tokens setting (@count) allows. An administrator can raise it in the AI Content settings.', ['@count' => $max_tokens]), 'warning');
+      }
+
       // Replace the {{ tone }} placeholder in the prompt.
-      $final_prompt = str_replace('{{ tone }}', $tone, $prompt) . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = str_replace('{{ tone }}', $tone, $prompt) . "\r\n\"" . $source . "\"";
 
       try {
         $response = ai_chat(
@@ -833,7 +851,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
       $prompt = $content_config->get('summarization_prompt') ?? 'Create a detailed summary of the following text in less than 130 words.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = $prompt . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(
@@ -890,7 +908,7 @@ function ai_content_suggest_title($form, &$form_state) {
       $prompt = $content_config->get('title_prompt') ?? 'Suggest an SEO-friendly title for the following content in 10 words or less.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = $prompt . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(
@@ -946,7 +964,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
 
     if (!empty($target_field_value)) {
-      $truncated_value = mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900);
+      $truncated_value = _ai_content_limit_text($target_field_value);
 
       // Get settings from the configuration.
       $prompt = $content_config->get('taxonomy_prompt') ?? 'Suggest five words to classify the following text.';
@@ -1012,7 +1030,7 @@ function ai_content_entity_analyze_content($form, &$form_state) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
 
     if (!empty($target_field_value)) {
-      $truncated_value = mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 8000);
+      $truncated_value = _ai_content_limit_text($target_field_value, 8000);
 
       try {
         // Use the moderation API with the configured model

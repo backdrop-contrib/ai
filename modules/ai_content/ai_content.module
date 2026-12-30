@@ -86,6 +86,17 @@ function _ai_content_model_markup($model) {
 }
 
 /**
+ * Button that copies a suggested title to the node title field.
+ */
+function _ai_content_title_button($suggestion) {
+  $title = trim(preg_replace('/\s+/', ' ', strip_tags($suggestion)), " \"'*#\u{201C}\u{201D}");
+  if ($title === '') {
+    return '';
+  }
+  return '<p><button type="button" class="button-secondary ai-content-use-title"' . backdrop_attributes(['data-title' => mb_substr($title, 0, 255)]) . '>' . t('Use this title') . '</button></p>';
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -529,6 +540,8 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
       ],
     ];
 
+    $form['#attached']['js'][] = backdrop_get_path('module', 'ai_content') . '/js/ai_content.js';
+
     // Add functionality based on enabled settings.
     foreach ($features as $key => $feature) {
       if ($config->get($key)) {
@@ -858,7 +871,13 @@ function ai_content_suggest_title($form, &$form_state) {
           ['operation' => 'content_tools']
         );
 
-        $text = _ai_content_extract_chat_text($response, t('No title could be generated from the provided input.'));
+        $text = _ai_content_extract_chat_text($response, '');
+        if ($text !== '') {
+          $title = $text;
+        }
+        else {
+          $text = t('No title could be generated from the provided input.');
+        }
       }
       catch (\Throwable $e) {
         _ai_content_error_message($e, $model);
@@ -871,7 +890,7 @@ function ai_content_suggest_title($form, &$form_state) {
     $text = t('No field selected for title suggestion.');
   }
 
-  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
+  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text) . (isset($title) ? _ai_content_title_button($title) : '') . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest_title']['response'];
 }
 

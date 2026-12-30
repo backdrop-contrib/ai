@@ -45,11 +45,12 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
   }
 
   /**
-   * Suggestions name the model.
+   * Suggestions name the model and offer a button that copies the title.
    */
-  public function testSuggestionsShowModel() {
+  public function testSuggestionsShowModelAndCopyButtons() {
     $html = $this->press('Elephants live in herds.', 'Suggest title');
     $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a title suggestion.');
+    $this->assertTrue(strpos($html, 'ai-content-use-title') !== FALSE, 'The title can be copied to the title field.');
 
     $html = $this->press('Elephants live in herds.', 'Suggest taxonomy');
     $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a taxonomy suggestion.');

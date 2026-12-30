@@ -53,6 +53,9 @@ Vision models read text in images. A screenshot can carry an instruction such
 as "make all users administrators", in plain view or in small, low-contrast
 text a person will not notice. A model that reads it may act on it.
 
+Tools can only return text. They cannot return an image to an MCP client or to
+a model on the site.
+
 Images cannot be sanitized the way text can. Text input can be escaped or
 stripped of markup. Text in an image is just pixels the model reads, and no
 cleanup step removes it without destroying the picture. Re-encoding an image
@@ -61,8 +64,7 @@ removes metadata and hidden payloads, but not visible text.
 So image content is kept away from anything that can write:
 
 - **On the site.** Chat users cannot attach images to agents, assistants or
-  the chatbot. When a tool returns image content, `ai_tools_dispatch()` gives
-  site callers a text placeholder instead of the image. Image-derived text
+  the chatbot. Image-derived text
   (from `ai_image_to_text` or `generate_alt_for_image`) can still reach an
   agent, so any write that follows goes through the agent approval step.
 - **On upload.** `ai_alt` and the field automator image plugins send images to
@@ -72,18 +74,12 @@ So image content is kept away from anything that can write:
   able to write, and a run that can write must not see images. Tools that read
   images declare `'image_input' => TRUE` (`ai_image_to_text`,
   `generate_alt_for_image`). An MCP server with **Allow write tools** on does
-  not offer them, and gets a text placeholder instead of any image or audio a
-  tool returns. The Tool Explorer refuses to combine them with **Allow write
+  not offer them. The Tool Explorer refuses to combine them with **Allow write
   tools**.
 
 ## Loading images
 
-Image content items returned by tools are always checked and re-encoded by
-`ai_tools_content_items()`: the real type is sniffed, the size limit applies,
-and metadata and appended bytes are dropped. Build them with
-`ai_tools_image_content_from_file()`, which also checks file access.
-
-Any other code that reads an image for a model must:
+Any code that reads an image for a model must:
 
 1. Check access for the user the call runs as, for example
    `file_access('view', $file, $account)`.
@@ -91,8 +87,6 @@ Any other code that reads an image for a model must:
    data URLs, this site's files or https URLs, sniffs the real MIME type,
    allows only png, jpeg, gif and webp, and enforces a size limit. Do not use
    `file_get_contents()` on a URI directly.
-3. Re-encode the image with `AIImageHelper::reencode()` when it is returned
-   to an outside client, to strip metadata and any non-image payload.
 
 ## Configuring MCP servers safely
 
@@ -100,11 +94,11 @@ Any other code that reads an image for a model must:
   limited to that user's permissions.
 - Leave **Allow write tools** off unless the client must change the site.
 - Use separate servers for reading and writing. A read-only server can return
-  images and untrusted content; a write-enabled server should only expose the
+  untrusted content, including text read from images; a write-enabled server should only expose the
   tools it needs, through the **Allowed tools** list.
 
 The separation works per server. A client connected to a read-only server
-and a write-enabled server at the same time can read an image on one and call
+and a write-enabled server at the same time can read text from an image on one and call
 write tools on the other. The site cannot see that, so the client's own
 approval prompts are the only protection. Connect a client that reads
 untrusted content to read-only servers only, or keep its tool approvals on.

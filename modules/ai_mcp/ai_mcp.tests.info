@@ -6,9 +6,9 @@ file = tests/ai_mcp.test
 backdrop = 1.x
 php = 8.2
 
-[AIMcpContentResultTestCase]
-name = AI MCP content results
-description = tools/call passes image and other content items through.
+[AIMcpImageToolsTestCase]
+name = AI MCP image tools
+description = Servers that allow write tools do not offer tools that read images.
 group = AI
 file = tests/ai_mcp.test
 backdrop = 1.x

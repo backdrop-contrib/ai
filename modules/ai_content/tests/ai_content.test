@@ -45,7 +45,7 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
   }
 
   /**
-   * Suggestions name the model and offer a button that copies the title.
+   * Suggestions name the model and offer buttons that copy them.
    */
   public function testSuggestionsShowModelAndCopyButtons() {
     $html = $this->press('Elephants live in herds.', 'Suggest title');
@@ -54,6 +54,14 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
 
     $html = $this->press('Elephants live in herds.', 'Suggest taxonomy');
     $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a taxonomy suggestion.');
+    $this->assertTrue(strpos($html, 'data-field="field-name-field-tags"') !== FALSE, 'The terms can be added to the Tags field.');
+  }
+
+  /**
+   * Suggested terms are split into clean term names.
+   */
+  public function testTermParsing() {
+    $this->assertEqual(['Elephants', 'Wildlife', 'Africa'], _ai_content_parse_terms("1. Elephants, Wildlife\n- Africa, elephants."), 'List markers, duplicates and end punctuation are removed.');
   }
 
 }

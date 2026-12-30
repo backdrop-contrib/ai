@@ -97,6 +97,39 @@ function _ai_content_title_button($suggestion) {
 }
 
 /**
+ * Splits a model's list of terms into clean, unique term names.
+ */
+function _ai_content_parse_terms($text) {
+  $terms = [];
+  foreach (preg_split('/[,;\r\n]+/', strip_tags($text)) as $term) {
+    $term = trim(preg_replace('/^\s*(?:[-*\x{2022}]|\d+[.)])\s+/u', '', $term), " \t\"'*.");
+    if ($term !== '') {
+      $terms += [mb_strtolower($term) => $term];
+    }
+  }
+  return array_values($terms);
+}
+
+/**
+ * Buttons that add suggested terms to each taxonomy field on the form.
+ */
+function _ai_content_term_buttons(array $terms, array $form) {
+  $buttons = '';
+  if ($terms && !empty($form['#node']->type)) {
+    foreach (field_info_instances('node', $form['#node']->type) as $field_name => $instance) {
+      $field = field_info_field($field_name);
+      if ($field['type'] === 'taxonomy_term_reference' && isset($form[$field_name]) && (!isset($form[$field_name]['#access']) || $form[$field_name]['#access'])) {
+        $buttons .= '<button type="button" class="button-secondary ai-content-add-terms"' . backdrop_attributes([
+          'data-field' => 'field-name-' . strtr($field_name, '_', '-'),
+          'data-terms' => json_encode($terms),
+        ]) . '>' . t('Add to @field', ['@field' => $instance['label']]) . '</button> ';
+      }
+    }
+  }
+  return $buttons === '' ? '' : '<div>' . $buttons . '<span class="ai-content-status" role="status"></span></div>';
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -933,7 +966,13 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
           ['operation' => 'content_tools']
         );
 
-        $text = _ai_content_extract_chat_text($response, t('No terms could be generated from the provided input.'));
+        $text = _ai_content_extract_chat_text($response, '');
+        if ($text !== '') {
+          $terms = _ai_content_parse_terms($text);
+        }
+        else {
+          $text = t('No terms could be generated from the provided input.');
+        }
       }
       catch (\Throwable $e) {
         _ai_content_error_message($e, $model);
@@ -946,7 +985,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
     $text = t('No field selected for suggestion.');
   }
 
-  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
+  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text) . (isset($terms) ? _ai_content_term_buttons($terms, $form) : '') . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest']['response'];
 }
 

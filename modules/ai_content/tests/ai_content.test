@@ -1,0 +1,47 @@
+<?php
+
+/**
+ * @file
+ * Tests for the AI Content tools on node forms.
+ */
+
+class AIContentNodeFormTestCase extends BackdropWebTestCase {
+
+  protected $profile = 'standard';
+
+  /**
+   * Sets up the test environment.
+   */
+  public function setUp() {
+    parent::setUp(['ai', 'ai_agent_test', 'ai_content']);
+    config_set('ai.settings', 'providers', ['agent_test' => ['enabled' => 1]]);
+    config_set('ai.settings', 'default_text_model', 'agent_test/test-chat');
+    $this->backdropLogin($this->backdropCreateUser(['access content', 'create post content', 'access ai content tools']));
+  }
+
+  /**
+   * Presses a tool button and returns the HTML the form receives.
+   */
+  protected function press($body, $button) {
+    $this->backdropGet('node/add/post');
+    $commands = $this->backdropPostAJAX(NULL, ['body[und][0][value]' => $body], ['op' => $button]);
+    $html = '';
+    foreach ($commands as $command) {
+      $html .= isset($command['data']) && is_string($command['data']) ? $command['data'] : '';
+    }
+    $this->verbose($html);
+    return $html;
+  }
+
+  /**
+   * An empty form explains itself without machine names.
+   */
+  public function testEmptyContentMessage() {
+    foreach (['Suggest title', 'Suggest taxonomy', 'Summarize', 'Adjust tone', 'Analyze'] as $button) {
+      $html = $this->press('', $button);
+      $this->assertTrue(strpos($html, 'no text yet') !== FALSE, $button . ' explains that there is no text.');
+      $this->assertFalse(strpos($html, '__full_node__'), $button . ' does not show an internal name.');
+    }
+  }
+
+}

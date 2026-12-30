@@ -63,6 +63,13 @@ function _ai_content_extract_chat_text($response, $fallback) {
 }
 
 /**
+ * Message shown when a tool has no text to work with.
+ */
+function _ai_content_empty_message() {
+  return t('This content has no text yet. Add some text, then try again.');
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -728,7 +735,7 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for tone adjustment.');
@@ -785,7 +792,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for summarization.');
@@ -842,7 +849,7 @@ function ai_content_suggest_title($form, &$form_state) {
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for title suggestion.');
@@ -897,7 +904,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for suggestion.');
@@ -982,7 +989,7 @@ function ai_content_entity_analyze_content($form, &$form_state) {
         $output = t('An error occurred while processing your request.');
       }
     } else {
-      $output = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $output = _ai_content_empty_message();
     }
   } else {
     $output = t('No field selected for analysis.');

@@ -205,6 +205,9 @@ function ai_alt_tools_definitions() {
     $definition['permission'] = in_array($name, $write_tools, TRUE) ? 'manage ai alt text' : 'access ai alt tools';
     $definition['operation'] = in_array($name, $write_tools, TRUE) ? 'write' : 'read';
     $definition['destructive'] = ($name === 'rename_file_for_image');
+    // Alt text is what a model read in the image, which can carry injected
+    // instructions.
+    $definition['image_input'] = ($name === 'generate_alt_for_image');
   }
   unset($definition);
 

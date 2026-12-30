@@ -1,0 +1,5 @@
+[AIContentNodeFormTestCase]
+name = AI Content node form tools
+description = Verifies suggestions, copy buttons, model reporting and messages on the node form.
+group = AI
+file = tests/ai_content.test

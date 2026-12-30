@@ -70,6 +70,22 @@ function _ai_content_empty_message() {
 }
 
 /**
+ * Reports a failed request together with the model that failed.
+ */
+function _ai_content_error_message(\Throwable $e, $model) {
+  backdrop_set_message($model === ''
+    ? t('No AI model is available. @error', ['@error' => $e->getMessage()])
+    : t('The request to @model failed: @error', ['@model' => $model, '@error' => $e->getMessage()]), 'error');
+}
+
+/**
+ * Markup naming the provider and model that handled a request.
+ */
+function _ai_content_model_markup($model) {
+  return $model === '' ? '' : '<p class="description ai-content-model">' . t('Model: @model', ['@model' => $model]) . '</p>';
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -731,7 +747,7 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No result could be generated.'));
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
@@ -741,7 +757,7 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
     $text = t('No field selected for tone adjustment.');
   }
 
-  $form['ai_tone_edit']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_tone_edit']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_tone_edit']['response'];
 }
 
@@ -788,7 +804,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No result could be generated.'));
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
@@ -798,7 +814,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
     $text = t('No field selected for summarization.');
   }
 
-  $form['ai_summarize']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_summarize']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_summarize']['response'];
 }
 
@@ -845,7 +861,7 @@ function ai_content_suggest_title($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No title could be generated from the provided input.'));
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
@@ -855,7 +871,7 @@ function ai_content_suggest_title($form, &$form_state) {
     $text = t('No field selected for title suggestion.');
   }
 
-  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest_title']['response'];
 }
 
@@ -901,6 +917,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No terms could be generated from the provided input.'));
       }
       catch (\Throwable $e) {
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
@@ -910,7 +927,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
     $text = t('No field selected for suggestion.');
   }
 
-  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest']['response'];
 }
 
@@ -985,7 +1002,7 @@ function ai_content_entity_analyze_content($form, &$form_state) {
       }
 
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $moderation_model);
         $output = t('An error occurred while processing your request.');
       }
     } else {
@@ -995,7 +1012,7 @@ function ai_content_entity_analyze_content($form, &$form_state) {
     $output = t('No field selected for analysis.');
   }
 
-  $form['ai_moderate']['response']['#markup'] = $output;
+  $form['ai_moderate']['response']['#markup'] = $output . _ai_content_model_markup(!empty($target_field_value) ? $moderation_model : '');
   return $form['ai_moderate']['response'];
 }
 

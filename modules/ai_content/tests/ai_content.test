@@ -44,4 +44,15 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
     }
   }
 
+  /**
+   * Suggestions name the model.
+   */
+  public function testSuggestionsShowModel() {
+    $html = $this->press('Elephants live in herds.', 'Suggest title');
+    $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a title suggestion.');
+
+    $html = $this->press('Elephants live in herds.', 'Suggest taxonomy');
+    $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a taxonomy suggestion.');
+  }
+
 }

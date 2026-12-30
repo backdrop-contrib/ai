@@ -697,7 +697,7 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
   $target_field = !empty($form_state['values']['target_field']) ? $form_state['values']['target_field'] : '__full_node__';
   if (!empty($target_field)) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
-    $tone = $form_state['values']['ai_tone_edit']['tone'];
+    $tone = isset($form_state['values']['tone']) ? str_replace('_', ' ', $form_state['values']['tone']) : '';
 
     if (!empty($target_field_value)) {
       // Fetch settings for tone adjustment.

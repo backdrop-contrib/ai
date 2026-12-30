@@ -92,7 +92,7 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
   }
 
   /**
-   * The saved tone list is offered by the tone tool.
+   * The saved tone list is offered by the tone, title and summary tools.
    */
   public function testToneList() {
     $this->assertTrue(isset(_ai_content_tones()['Friendly']), 'The default tones are available.');
@@ -101,8 +101,12 @@ class AIContentNodeFormTestCase extends BackdropWebTestCase {
     $this->assertEqual(array_values(_ai_content_tones()), ['Whimsical', 'Calm & clear'], 'The saved list replaces the default tones.');
 
     $this->backdropGet('node/add/post');
-    foreach (['tone'] as $name) {
+    foreach (['tone', 'title_tone', 'summary_tone'] as $name) {
       $this->assertTrue($this->xpath('//select[@name=:name]/option[@value="Whimsical"]', [':name' => $name]), format_string('@name offers a tone from the saved list.', ['@name' => $name]));
     }
+    $this->assertTrue($this->xpath('//select[@name="title_tone"]/option[@value=""]'), 'A tone is optional for titles.');
+
+    $this->assertIdentical(_ai_content_tone_instruction(['values' => ['title_tone' => '']], 'title_tone'), '', 'Without a tone the prompt does not change.');
+    $this->assertTrue(strpos(_ai_content_tone_instruction(['values' => ['title_tone' => 'Whimsical']], 'title_tone'), 'Whimsical') !== FALSE, 'The chosen tone is added to the prompt.');
   }
 }

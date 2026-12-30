@@ -154,6 +154,13 @@ function _ai_content_tones() {
 }
 
 /**
+ * Sentence added to a prompt when the editor picked a tone.
+ */
+function _ai_content_tone_instruction(array $form_state, $key) {
+  return empty($form_state['values'][$key]) ? '' : ' Write it in this tone: ' . $form_state['values'][$key] . '.';
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -322,7 +329,7 @@ function ai_content_settings_form($form, &$form_state) {
     '#type' => 'textarea',
     '#title' => t('Content tones'),
     '#default_value' => implode("\n", _ai_content_tones()),
-    '#description' => t('The tones editors can choose from when they adjust text. Enter one per line. The wording is sent to the AI as written.'),
+    '#description' => t('The tones editors can choose from when they adjust text, suggest a title or create a summary. Enter one per line. The wording is sent to the AI as written.'),
     '#rows' => 8,
     '#required' => TRUE,
   ];
@@ -580,6 +587,14 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
         'ajax_callback' => 'ai_content_entity_field_summarize',
         'button_text' => t('Summarize'),
         'response_wrapper' => 'ai-summarize-response',
+        'extra_fields' => [
+          'summary_tone' => [
+            '#type' => 'select',
+            '#title' => t('Choose tone'),
+            '#options' => _ai_content_tones(),
+            '#empty_option' => t('- No preference -'),
+          ],
+        ],
       ],
       'title_suggestion' => [
         'fieldset' => 'ai_suggest_title',
@@ -588,6 +603,14 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
         'ajax_callback' => 'ai_content_suggest_title',
         'button_text' => t('Suggest title'),
         'response_wrapper' => 'ai-suggest-title-response',
+        'extra_fields' => [
+          'title_tone' => [
+            '#type' => 'select',
+            '#title' => t('Choose tone'),
+            '#options' => _ai_content_tones(),
+            '#empty_option' => t('- No preference -'),
+          ],
+        ],
       ],
       'taxonomy_suggestion' => [
         'fieldset' => 'ai_suggest',
@@ -865,7 +888,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
       $prompt = $content_config->get('summarization_prompt') ?? 'Create a detailed summary of the following text in less than 130 words.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
+      $final_prompt = $prompt . _ai_content_tone_instruction($form_state, 'summary_tone') . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(
@@ -922,7 +945,7 @@ function ai_content_suggest_title($form, &$form_state) {
       $prompt = $content_config->get('title_prompt') ?? 'Suggest an SEO-friendly title for the following content in 10 words or less.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
+      $final_prompt = $prompt . _ai_content_tone_instruction($form_state, 'title_tone') . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(

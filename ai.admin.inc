@@ -14,6 +14,7 @@ function ai_providers_form($form, &$form_state) {
   backdrop_add_css(backdrop_get_path('module', 'ai') . '/css/ai.admin-overview.css');
   $form['#attributes']['class'][] = 'ai-settings-form';
   $form['#submit'][] = 'ai_providers_form_submit';
+  $form['#after_build'][] = 'ai_providers_form_after_build';
 
   $available_keys = function_exists('key_get_key_names_as_options') ? key_get_key_names_as_options() : [];
   $providers_root = config_get('ai.settings', 'providers') ?: [];
@@ -181,6 +182,84 @@ function ai_providers_form($form, &$form_state) {
   ];
 
   return $form;
+}
+
+/**
+ * After-build callback: prepares the key fields for adding keys in a dialog.
+ *
+ * Runs after the Key module has filled in the options and descriptions.
+ */
+function ai_providers_form_after_build($element) {
+  foreach (element_children($element) as $child) {
+    $element[$child] = ai_providers_form_after_build($element[$child]);
+  }
+  if (($element['#type'] ?? '') === 'key_select') {
+    // ai_add_key_ajax() uses these to find the fields that accept a new key.
+    $element['#attributes']['class'][] = 'ai-key-select';
+    $element['#attributes']['data-key-type'] = $element['#key_filters']['type'] ?? '';
+    if (user_access('administer keys')) {
+      $element['#description'] = str_replace(
+        '<a href="/' . KEY_MENU_PATH . '/add">',
+        '<a href="' . url('admin/config/ai/settings/add-key') . '"' . backdrop_attributes(ai_add_key_link_attributes()) . '>',
+        $element['#description'] ?? ''
+      );
+    }
+  }
+  return $element;
+}
+
+/**
+ * Page callback: the Key module's form for a new key.
+ */
+function ai_add_key_page() {
+  $form_state = form_state_defaults();
+  $form_state['build_info']['args'] = [];
+  $form_state['ai_add_key'] = TRUE;
+  // The form is rebuilt on system/ajax, which does not load these files.
+  form_load_include($form_state, 'inc', 'key', 'includes/key.admin');
+  form_load_include($form_state, 'inc', 'ai', 'ai.admin');
+  return backdrop_build_form('key_config_form', $form_state);
+}
+
+/**
+ * Submit handler: returns to the AI settings after adding a key.
+ */
+function ai_add_key_submit($form, &$form_state) {
+  $form_state['redirect'] = 'admin/config/ai/settings';
+}
+
+/**
+ * AJAX callback: closes the dialog and offers the new key in the key fields.
+ */
+function ai_add_key_ajax($form, &$form_state) {
+  $key = form_get_errors() ? NULL : key_get_key($form_state['values']['id']);
+  if (!$key) {
+    // Show the form again in the dialog, with what went wrong.
+    $form['messages'] = ['#markup' => theme('status_messages'), '#weight' => -1000];
+    return [
+      '#type' => 'ajax',
+      '#commands' => [
+        ajax_command_replace('#ai-add-key-form', backdrop_render($form)),
+        ajax_command_invoke('#backdrop-modal', 'scrollTop', [0]),
+      ],
+    ];
+  }
+
+  // Add the key to the fields that accept its type. The rest of the settings
+  // page stays as it is, including changes that are not saved yet.
+  $option = '<option value="' . check_plain($key['id']) . '">' . check_plain($key['label']) . '</option>';
+  $selector = 'select.ai-key-select[data-key-type=""], select.ai-key-select[data-key-type="' . check_plain($key['key_type']) . '"]';
+  backdrop_get_messages();
+  backdrop_set_message(t('The key %label was added. Select it for your provider, then save the settings.', ['%label' => $key['label']]));
+  return [
+    '#type' => 'ajax',
+    '#commands' => [
+      ajax_command_close_modal_dialog(),
+      ajax_command_invoke($selector, 'append', [$option]),
+      ajax_command_remove('#ai-add-key-message'),
+      ajax_command_before('form.ai-settings-form', '<div id="ai-add-key-message">' . theme('status_messages') . '</div>'),
+    ],
+  ];
 }
 
 /**

@@ -63,6 +63,14 @@ file = tests/ai_field_automator_tools_unit.test
 backdrop = 1.x
 php = 8.2
 
+[AIAddKeyTestCase]
+name = AI add key dialog
+description = Keys can be added in a dialog on the AI settings page.
+group = AI
+file = tests/ai_add_key.test
+backdrop = 1.x
+php = 8.2
+
 [AIProviderResolutionTestCase]
 name = AI provider resolution
 description = Verifies provider resolution behavior in the AI module.

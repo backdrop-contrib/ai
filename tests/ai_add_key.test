@@ -1,0 +1,71 @@
+<?php
+
+/**
+ * @file
+ * Tests for adding a key from the AI settings page.
+ */
+
+class AIAddKeyTestCase extends BackdropWebTestCase {
+
+  public function setUp() {
+    parent::setUp(['key', 'ai', 'ai_provider_openai', 'ai_provider_anthropic']);
+  }
+
+  /**
+   * Tests the links, a failed save and a successful save in the dialog.
+   */
+  public function testAddKeyDialog() {
+    $path = 'admin/config/ai/settings/add-key';
+    $this->backdropLogin($this->backdropCreateUser(['administer site configuration', 'access administration pages', 'administer keys']));
+    $this->backdropGet('admin/config/ai/settings');
+    $links = $this->xpath('//a[contains(@href, :path) and contains(@class, "use-ajax") and @data-dialog]', [':path' => $path]);
+    $this->assertTrue(count($links) > 1, 'The page action and the key fields open the dialog.');
+    $this->assertTrue(count($this->xpath('//select[contains(@class, "ai-key-select") and @data-key-type="authentication"]')) > 0, 'Key fields can be found by the type they accept.');
+
+    // A mistake keeps the form open and saves nothing.
+    $this->backdropGet($path);
+    $commands = $this->backdropPostAJAX(NULL, ['label' => 'Broken', 'id' => 'Not valid!'], ['op' => t('Save key')]);
+    $names = array_column($commands, 'command');
+    $this->assertFalse(in_array('closeDialog', $names), 'The dialog stays open after a mistake.');
+    $this->assertTrue(strpos(json_encode($commands), 'machine-readable name') !== FALSE, 'The mistake is explained.');
+    $this->assertEqual([], key_get_keys(), 'No key was saved.');
+
+    // A valid key closes the dialog and is offered in the key fields.
+    $this->backdropGet($path);
+    $this->backdropPostAJAX(NULL, ['key_provider' => 'config'], 'key_provider');
+    $commands = $this->backdropPostAJAX(NULL, [
+      'label' => 'My <b>key</b>',
+      'id' => 'my_key',
+      'key_input_settings[key_value]' => 'secret-value',
+    ], ['op' => t('Save key')]);
+    $this->assertTrue(in_array('closeDialog', array_column($commands, 'command')), 'The dialog closes.');
+    $json = json_encode($commands);
+    $append = array_filter($commands, function ($command) {
+      return ($command['method'] ?? '') === 'append';
+    });
+    $append = reset($append);
+    $this->assertEqual('<option value="my_key">My &lt;b&gt;key&lt;/b&gt;</option>', $append['arguments'][0] ?? ($append['args'][0] ?? ''), 'The new key is added to the fields, escaped.');
+    $this->assertTrue(strpos($json, 'secret-value') === FALSE, 'The key value is not sent back.');
+    $this->assertEqual('My <b>key</b>', key_get_key('my_key')['label'] ?? '', 'The key was saved.');
+
+    // Without JavaScript the form is a page that returns to the settings.
+    $this->backdropPost($path, ['label' => 'Second', 'id' => 'second', 'key_provider_settings[file_location]' => '/etc/hostname'], t('Save key'));
+    $this->assertUrl('admin/config/ai/settings');
+
+    // The Key module's own form is unchanged.
+    $this->backdropGet('admin/config/system/keys/add');
+    $this->assertNoRaw('ai-add-key-form');
+  }
+
+  /**
+   * Tests that people who cannot manage keys do not get the dialog.
+   */
+  public function testAccess() {
+    $this->backdropLogin($this->backdropCreateUser(['administer site configuration', 'access administration pages']));
+    $this->backdropGet('admin/config/ai/settings');
+    $this->assertNoRaw('settings/add-key');
+    $this->backdropGet('admin/config/ai/settings/add-key');
+    $this->assertResponse(403);
+  }
+
+}

@@ -188,6 +188,15 @@ function ai_menu() {
     'weight' => -9,
   ];
 
+  // The Key module's own form, made to work in a dialog on the settings page.
+  $items['admin/config/ai/settings/add-key'] = [
+    'title' => 'Add key',
+    'page callback' => 'ai_add_key_page',
+    'access arguments' => ['administer keys'],
+    'file' => 'ai.admin.inc',
+    'type' => MENU_CALLBACK,
+  ];
+
   // Per-provider capability matrix. The wildcard is argument 5 on this path
   // (admin/config/ai/settings/capabilities/%), not 4.
   $items['admin/config/ai/settings/capabilities/%'] = [
@@ -513,6 +522,45 @@ function ai_menu_local_tasks_alter(&$data, $router_item, $root_path) {
       }
     }
   }
+  // Add keys in a dialog, without leaving the provider settings.
+  if ($root_path === 'admin/config/ai/settings' && user_access('administer keys')) {
+    backdrop_add_library('system', 'backdrop.ajax');
+    $data['actions']['output'][] = [
+      '#theme' => 'menu_local_task',
+      '#link' => [
+        'title' => t('Add key'),
+        'href' => 'admin/config/ai/settings/add-key',
+        'localized_options' => ['attributes' => ai_add_key_link_attributes()],
+      ],
+    ];
+  }
+}
+
+/**
+ * Returns the attributes that make a link open the add key form in a dialog.
+ */
+function ai_add_key_link_attributes() {
+  return [
+    'class' => ['use-ajax'],
+    'data-dialog' => 'true',
+    'data-dialog-options' => json_encode(['width' => 700]),
+  ];
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for key_config_form().
+ *
+ * Only changes the form when ai_add_key_page() built it.
+ */
+function ai_form_key_config_form_alter(&$form, &$form_state) {
+  if (empty($form_state['ai_add_key'])) {
+    return;
+  }
+  $form['#prefix'] = '<div id="ai-add-key-form">';
+  $form['#suffix'] = '</div>';
+  // Without JavaScript this is a normal page, so return to the settings.
+  $form['actions']['submit']['#submit'][] = 'ai_add_key_submit';
+  $form['actions']['submit']['#ajax'] = ['callback' => 'ai_add_key_ajax'];
 }
 
 /**

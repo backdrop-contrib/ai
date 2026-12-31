@@ -86,6 +86,9 @@ function ai_tools_execute_view_image(array $args) {
   // Photos straight from a camera are too large for most AI clients.
   $max = 1568;
   $data = base64_decode($image['data']);
+  if (!AIImageHelper::canDecode($data)) {
+    return ['error' => "Image $fid has too many pixels to open."];
+  }
   $size = getimagesizefromstring($data);
   if ($size && max($size[0], $size[1]) > $max) {
     $ratio = $max / max($size[0], $size[1]);

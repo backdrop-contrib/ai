@@ -17,6 +17,11 @@ class AIImageHelper {
   const MAX_BYTES = 20971520;
 
   /**
+   * Maximum number of pixels to decode, at about 4 bytes of memory each.
+   */
+  const MAX_PIXELS = 50000000;
+
+  /**
    * Aspect ratios image APIs commonly accept (Gemini, OpenRouter).
    */
   const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
@@ -200,6 +205,22 @@ class AIImageHelper {
   }
 
   /**
+   * Whether an image has few enough pixels to decode safely.
+   *
+   * A file of a few KB can hold an image that needs gigabytes once decoded.
+   *
+   * @param string $data
+   *   Binary image data.
+   *
+   * @return bool
+   *   FALSE when the size is over MAX_PIXELS or cannot be read.
+   */
+  public static function canDecode(string $data): bool {
+    $size = @getimagesizefromstring($data);
+    return $size && $size[0] * $size[1] <= static::MAX_PIXELS;
+  }
+
+  /**
    * Re-encode an image so only its pixels are kept.
    *
    * Decoding and encoding again drops metadata (EXIF, XMP, comments) and any
@@ -216,7 +237,7 @@ class AIImageHelper {
    *   decoded. GIF and WebP without encoder support become PNG.
    */
   public static function reencode(string $data, string $mime): ?array {
-    $image = function_exists('imagecreatefromstring') ? @imagecreatefromstring($data) : FALSE;
+    $image = static::canDecode($data) && function_exists('imagecreatefromstring') ? @imagecreatefromstring($data) : FALSE;
     if (!$image) {
       return NULL;
     }

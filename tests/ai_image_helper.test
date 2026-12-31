@@ -69,4 +69,18 @@ class AIImageHelperTestCase extends BackdropWebTestCase {
     $this->assertIdentical($result['data'], $png, 'A URL of a site file is read from disk.');
   }
 
+  /**
+   * Refuses to decode a small file that holds a huge image.
+   */
+  public function testTooManyPixels() {
+    // Only the header is read, so a header is enough.
+    $header = function ($width, $height) {
+      $chunk = 'IHDR' . pack('NNCCCCC', $width, $height, 8, 0, 0, 0, 0);
+      return "\x89PNG\r\n\x1a\n" . pack('N', 13) . $chunk . pack('N', crc32($chunk));
+    };
+    $this->assertFalse(AIImageHelper::canDecode($header(20000, 20000)), 'A 400 megapixel image is refused.');
+    $this->assertTrue(AIImageHelper::canDecode($header(8000, 6000)), 'A 48 megapixel photo is allowed.');
+    $this->assertNull(AIImageHelper::reencode($header(20000, 20000), 'image/png'), 'It is not re-encoded.');
+  }
+
 }

@@ -23,7 +23,10 @@ function ai_mcp_queue_call(array $server, $tool_name, array $arguments) {
   if ($json === FALSE) {
     return ['error' => 'The arguments could not be read.'];
   }
-  $waiting = db_query("SELECT COUNT(*) FROM {ai_mcp_pending_call} WHERE server_id = :server AND status = 'pending'", [':server' => $server['id']])->fetchField();
+  $waiting = db_query("SELECT COUNT(*) FROM {ai_mcp_pending_call} WHERE server_id = :server AND status = 'pending' AND created >= :oldest", [
+    ':server' => $server['id'],
+    ':oldest' => REQUEST_TIME - AI_MCP_APPROVAL_LIFETIME,
+  ])->fetchField();
   if ($waiting >= AI_MCP_APPROVAL_LIMIT) {
     return ['error' => 'Not run: too many changes are already waiting for approval on this site.'];
   }
@@ -152,7 +155,7 @@ function _ai_mcp_format_arguments($json) {
   $text = json_encode(json_decode($json), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
   // Invisible characters could hide or reorder part of what is approved.
   return preg_replace_callback('/[\p{Cf}\p{Co}\p{Zl}\p{Zp}]/u', function ($match) {
-    return sprintf('\u{%X}', mb_ord($match[0], 'UTF-8'));
+    return trim(json_encode($match[0]), '"');
   }, $text);
 }
 

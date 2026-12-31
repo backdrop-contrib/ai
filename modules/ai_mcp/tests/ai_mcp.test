@@ -532,7 +532,9 @@ class AIMcpApprovalTestCase extends BackdropWebTestCase {
       ai_mcp_queue_call($server, 'test_write_message', ['channel' => 'a', 'message' => 'b']);
     }
     $this->assertTrue(isset(ai_mcp_queue_call($server, 'test_write_message', [])['error']), 'A client cannot flood the queue.');
-    $this->assertTrue(strpos(_ai_mcp_format_arguments(json_encode(['x' => "a\u{202E}b"])), '\u{202E}') !== FALSE, 'Hidden characters are made visible.');
+    db_update('ai_mcp_pending_call')->fields(['created' => REQUEST_TIME - AI_MCP_APPROVAL_LIFETIME - 1])->execute();
+    $this->assertFalse(isset(ai_mcp_queue_call($server, 'test_write_message', [])['error']), 'Expired requests do not fill the queue.');
+    $this->assertTrue(strpos(_ai_mcp_format_arguments(json_encode(['x' => "a\u{202E}b"])), 'a\u202eb') !== FALSE, 'Hidden characters are made visible.');
     $this->assertEqual([], $this->writes(), 'Queued changes did not run.');
 
     ai_mcp_server_save(['write_without_approval' => TRUE] + $server);

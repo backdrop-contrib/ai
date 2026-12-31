@@ -125,9 +125,11 @@ class AIToolsRegistryTestCase extends BackdropWebTestCase {
     $output = $run(['test_write_message'], 0);
     $this->assertTrue(strpos($output, 'test_write_message') !== FALSE, 'The model asked for the write tool.');
     $this->assertTrue(strpos($output, 'Not run: test_write_message') !== FALSE, 'The write tool is refused by default.');
+    $this->assertEqual(0, count(state_get('ai_agent_test_writes', [])), 'Nothing was written.');
 
     $output = $run(['test_write_message'], 1);
     $this->assertTrue(strpos($output, 'test_write_message') !== FALSE && strpos($output, 'Not run') === FALSE, 'The write tool runs when it is allowed.');
+    $this->assertEqual(1, count(state_get('ai_agent_test_writes', [])), 'The write really ran, once.');
 
     $this->assertEqual($run(['ai_image_to_text', 'test_write_message'], 1), 'REFUSED', 'Tools that read images cannot be combined with write tools.');
     form_clear_error();

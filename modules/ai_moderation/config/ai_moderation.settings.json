@@ -8,6 +8,8 @@
       "label": "Default moderation profile",
       "prompt": "This is a community forum. Flag spam, scams, harassment, threats, explicit material, or content that is unsuitable for the community.",
       "model": "",
+      "decision_model": "",
+      "decision_categories": false,
       "band_allow_max": 9,
       "band_review_max": 70,
       "on_failure": "review",

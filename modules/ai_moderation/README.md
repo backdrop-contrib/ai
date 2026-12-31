@@ -1,7 +1,7 @@
 # AI Moderation
 
 AI Moderation automatically evaluates configured content targets with a
-provider-neutral chat model. It stores a score, verdict, categories, reason code,
+provider-neutral chat model or decision model. It stores a score, verdict, categories, reason code,
 model, and entity reference for moderator review.
 
 It is an enforcement and review layer, not a replacement for Forum,
@@ -53,6 +53,7 @@ Profiles contain:
 - Label and machine name.
 - Community policy prompt.
 - Chat model.
+- Decision model (optional), with optional per-category checks.
 - Allow and review action thresholds.
 - Provider-failure action: queue for review, allow, or block.
 - Enforcement: log only or enforce.
@@ -61,6 +62,38 @@ Profiles contain:
 Use **Add new profile** to reveal a dedicated profile form. Complete the
 machine name and policy fields, then choose **Save profile**. **Cancel** closes
 the form without creating anything. There is no fixed profile limit.
+
+### Decision models
+
+A decision model answers typed questions with a score or a yes/no probability
+instead of generating text. The **Decision model** selector lists models from
+enabled providers that advertise the `decision` capability, such as OpenAI
+(`gpt-6-luna` through its Decisions API), TypeSafe AI, or a decision-capable
+Ollama model.
+
+When a profile has a decision model, it is asked how seriously the text violates
+the community policy (0-100). The score uses the same thresholds as the chat
+model. These verdicts have the source `decision`.
+
+**Check each violation category separately** (off by default) adds a yes/no
+question for spam, scams, harassment, threats, and explicit content to the same
+request, so moderators see which ones matched. When it is off, or when nothing
+matches, a violation is recorded as `other`.
+
+Evaluation escalates one step at a time:
+
+1. The decision model answers. A clear allow or block is final.
+2. If it cannot decide, the profile's chat model decides. Only undecided
+   submissions reach it, so a stronger reasoning model fits here.
+3. If that model cannot decide either, the submission goes to the review queue
+   for a moderator.
+
+A model cannot decide when its score falls between the allow and review
+thresholds, or when it finds a violation category but scores the text low
+enough to allow. A failed decision call also moves to step 2. If the chat model
+fails after an undecided decision, the submission goes to review with the
+decision model's score. The provider-failure action applies only when both
+calls fail.
 
 ### Action thresholds
 
@@ -93,11 +126,11 @@ models populate the **Moderation model** selector.
 
 The prefilter:
 
-- Runs before the normal chat evaluator.
+- Runs before the profile's decision or chat model.
 - Uses the provider's native moderation endpoint and categories.
 - Can escalate clearly high-risk content to block.
 - Can never produce an allow decision.
-- Falls through to normal chat evaluation when clear, unavailable, or failed.
+- Falls through to normal profile evaluation when clear, unavailable, or failed.
 
 Configure its escalation threshold separately. A provider failure does not
 make OpenAI a hard dependency and does not silently allow content.

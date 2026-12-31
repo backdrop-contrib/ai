@@ -35,6 +35,9 @@ site through this server.
 A tool counts as a write unless it declares `operation` as `read`, `explain`,
 `transform` or `propose`, and is not marked `destructive`.
 
+See [Tools, write access and prompt injection](../../docs/prompt-injection.md)
+for why write tools and image content are kept on separate servers.
+
 ## Issues
 
 Bugs and feature requests should be reported in the [Issue Queue](https://github.com/backdrop-contrib/ai_mcp/issues).

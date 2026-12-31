@@ -1,0 +1,112 @@
+<?php
+
+/**
+ * @file
+ * Tests for the AI Content tools on node forms.
+ */
+
+class AIContentNodeFormTestCase extends BackdropWebTestCase {
+
+  protected $profile = 'standard';
+
+  /**
+   * Sets up the test environment.
+   */
+  public function setUp() {
+    parent::setUp(['ai', 'ai_agent_test', 'ai_content']);
+    config_set('ai.settings', 'providers', ['agent_test' => ['enabled' => 1]]);
+    config_set('ai.settings', 'default_text_model', 'agent_test/test-chat');
+    $this->backdropLogin($this->backdropCreateUser(['access content', 'create post content', 'access ai content tools']));
+  }
+
+  /**
+   * Presses a tool button and returns the HTML the form receives.
+   */
+  protected function press($body, $button) {
+    $this->backdropGet('node/add/post');
+    $commands = $this->backdropPostAJAX(NULL, ['body[und][0][value]' => $body], ['op' => $button]);
+    $html = '';
+    foreach ($commands as $command) {
+      $html .= isset($command['data']) && is_string($command['data']) ? $command['data'] : '';
+    }
+    $this->verbose($html);
+    return $html;
+  }
+
+  /**
+   * An empty form explains itself without machine names.
+   */
+  public function testEmptyContentMessage() {
+    foreach (['Suggest title', 'Suggest taxonomy', 'Summarize', 'Adjust tone', 'Analyze'] as $button) {
+      $html = $this->press('', $button);
+      $this->assertTrue(strpos($html, 'no text yet') !== FALSE, $button . ' explains that there is no text.');
+      $this->assertFalse(strpos($html, '__full_node__'), $button . ' does not show an internal name.');
+    }
+  }
+
+  /**
+   * Suggestions name the model and offer buttons that copy them.
+   */
+  public function testSuggestionsShowModelAndCopyButtons() {
+    $html = $this->press('Elephants live in herds.', 'Suggest title');
+    $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a title suggestion.');
+    $this->assertTrue(strpos($html, 'ai-content-use-title') !== FALSE, 'The title can be copied to the title field.');
+
+    $html = $this->press('Elephants live in herds.', 'Suggest taxonomy');
+    $this->assertTrue(strpos($html, 'agent_test/') !== FALSE, 'The model is shown with a taxonomy suggestion.');
+    $this->assertTrue(strpos($html, 'data-field="field-name-field-tags"') !== FALSE, 'The terms can be added to the Tags field.');
+  }
+
+  /**
+   * Suggested terms are split into clean term names.
+   */
+  public function testTermParsing() {
+    $this->assertEqual(['Elephants', 'Wildlife', 'Africa'], _ai_content_parse_terms("1. Elephants, Wildlife\n- Africa, elephants."), 'List markers, duplicates and end punctuation are removed.');
+  }
+
+  /**
+   * Paragraph text is sent without button labels, and long text is not cut early.
+   */
+  public function testParagraphTextAndLength() {
+    $chunks = [];
+    AIContentExtractor::collectTextRecursive([[
+      'paragraph_bundle_header' => ['inner_actions' => ['edit_button' => 'Edit']],
+      'field_text' => ['und' => [['value' => '<p>Paragraph text.</p>']]],
+    ]], $chunks);
+    $this->assertEqual($chunks, ['Paragraph text.'], 'Only the paragraph text is collected.');
+
+    $this->assertEqual(mb_strlen(_ai_content_limit_text(str_repeat('a', 20000))), 20000, 'A long page is sent in full.');
+    $this->assertFalse(backdrop_get_messages('warning'), 'No warning is shown for text that fits.');
+    $this->assertEqual(mb_strlen(_ai_content_limit_text(str_repeat('a', 30001))), 30000, 'Very long text is cut at the limit.');
+    $this->assertTrue(backdrop_get_messages('warning'), 'The editor is told that text was cut.');
+  }
+
+  /**
+   * Editors are warned when an adjusted text will not fit in the reply.
+   */
+  public function testToneLengthWarning() {
+    $long = str_repeat('Elephants eat grass. ', 500);
+    $this->assertFalse(strpos($this->press($long, 'Adjust tone'), 'may be cut off') !== FALSE, 'The default setting has room for a long page.');
+    config_set('ai_content.settings', 'tone_adjustment_max_tokens', 2048);
+    $this->assertTrue(strpos($this->press($long, 'Adjust tone'), 'may be cut off') !== FALSE, 'The editor is warned when the setting is too low.');
+  }
+
+  /**
+   * The saved tone list is offered by the tone, title and summary tools.
+   */
+  public function testToneList() {
+    $this->assertTrue(isset(_ai_content_tones()['Friendly']), 'The default tones are available.');
+
+    config_set('ai_content.settings', 'tones', "Whimsical\r\n\r\n Calm & clear ");
+    $this->assertEqual(array_values(_ai_content_tones()), ['Whimsical', 'Calm & clear'], 'The saved list replaces the default tones.');
+
+    $this->backdropGet('node/add/post');
+    foreach (['tone', 'title_tone', 'summary_tone'] as $name) {
+      $this->assertTrue($this->xpath('//select[@name=:name]/option[@value="Whimsical"]', [':name' => $name]), format_string('@name offers a tone from the saved list.', ['@name' => $name]));
+    }
+    $this->assertTrue($this->xpath('//select[@name="title_tone"]/option[@value=""]'), 'A tone is optional for titles.');
+
+    $this->assertIdentical(_ai_content_tone_instruction(['values' => ['title_tone' => '']], 'title_tone'), '', 'Without a tone the prompt does not change.');
+    $this->assertTrue(strpos(_ai_content_tone_instruction(['values' => ['title_tone' => 'Whimsical']], 'title_tone'), 'Whimsical') !== FALSE, 'The chosen tone is added to the prompt.');
+  }
+}

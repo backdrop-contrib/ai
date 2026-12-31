@@ -72,6 +72,13 @@ function ai_tools_explorer_form($form, &$form_state) {
     '#suffix'        => '</div>',
   ];
 
+  $form['tools_fieldset']['allow_write_tools'] = [
+    '#type'          => 'checkbox',
+    '#title'         => t('Allow write tools'),
+    '#default_value' => !empty($form_state['storage']['last_allow_write_tools']),
+    '#description'   => t('Write tools run as soon as the model calls them, with no approval step. Leave this off to have write tool calls refused. When it is on, tools that read images cannot be selected, because text in an image could tell the model to change the site.'),
+  ];
+
   $form['prompt'] = [
     '#type'          => 'textarea',
     '#title'         => t('Prompt'),
@@ -132,42 +139,23 @@ function ai_tools_explorer_form($form, &$form_state) {
  * Chooses a useful default model for tool-calling tests.
  */
 function ai_tools_explorer_default_model(array $models_grouped) {
-  $preferred = [
-    'openai/gpt-4o-mini',
-    'openai/gpt-4.1-mini',
-    'openai/gpt-4o',
-    'openai/gpt-4.1',
-    'anthropic/claude-haiku-4-5-20251001',
-    'google_gemini/models/gemini-2.5-flash',
-    'groq/llama-3.3-70b-versatile',
-    'openrouter/openai/gpt-4o-mini',
-    'ollama/llama3.1:8b',
-  ];
+  $preferred = ai_site_default_model('tool_calling') ?: ai_site_default_model('chat');
+  return ai_default_model($models_grouped, $preferred) ?: NULL;
+}
 
-  foreach ($preferred as $model_id) {
-    foreach ($models_grouped as $group) {
-      if (is_array($group) && isset($group[$model_id])) {
-        return $model_id;
-      }
+/**
+ * Form validate: keep image-reading tools out of runs that can write.
+ */
+function ai_tools_explorer_form_validate($form, &$form_state) {
+  if (empty($form_state['values']['allow_write_tools'])) {
+    return;
+  }
+  $all_tools = ai_tools_get_tools();
+  foreach (array_filter($form_state['values']['selected_tools']) as $key) {
+    if (isset($all_tools[$key]) && ai_tools_tool_reads_images($all_tools[$key])) {
+      form_set_error('selected_tools', t('%tool reads images and cannot be used while write tools are allowed.', ['%tool' => $key]));
     }
   }
-
-  foreach ($models_grouped as $provider_label => $group) {
-    if ($provider_label === 'AWS Bedrock') {
-      continue;
-    }
-    if (is_array($group) && !empty($group)) {
-      return key($group);
-    }
-  }
-
-  foreach ($models_grouped as $group) {
-    if (is_array($group) && !empty($group)) {
-      return key($group);
-    }
-  }
-
-  return NULL;
 }
 
 /**
@@ -185,6 +173,8 @@ function ai_tools_explorer_form_submit($form, &$form_state) {
   $form_state['storage']['last_prompt'] = $prompt;
   $form_state['storage']['last_temperature'] = $temperature;
   $form_state['storage']['last_max_tokens'] = $max_tokens;
+  $allow_write = !empty($form_state['values']['allow_write_tools']);
+  $form_state['storage']['last_allow_write_tools'] = $allow_write;
   $form_state['storage']['steps']       = [];
 
   try {
@@ -232,7 +222,18 @@ function ai_tools_explorer_form_submit($form, &$form_state) {
       ];
 
       foreach ($response['tool_calls'] as $tc) {
-        $result_json = ai_tools_dispatch($tc['name'], $tc['arguments']);
+        // Only run tools offered in this run, and writes only when allowed.
+        // Content the model read can name any tool, so the call itself is
+        // not trusted.
+        if (!isset($selected_tool_keys[$tc['name']]) || !isset($all_tools[$tc['name']])) {
+          $result_json = json_encode(['error' => 'Tool not available in this run: ' . $tc['name']]);
+        }
+        elseif (!$allow_write && ai_tools_is_write_tool($all_tools[$tc['name']])) {
+          $result_json = json_encode(['error' => 'Not run: ' . $tc['name'] . ' changes the site, and write tools are not allowed in this run.']);
+        }
+        else {
+          $result_json = ai_tools_dispatch($tc['name'], is_array($tc['arguments']) ? $tc['arguments'] : []);
+        }
         $steps[] = [
           'label' => "Tool: {$tc['name']}",
           'body'  => "Arguments: " . json_encode($tc['arguments'], JSON_PRETTY_PRINT) . "\nResult: $result_json",

@@ -9,6 +9,10 @@
 // deterministic and does not require the optional mbstring extension.
 const AI_MODERATION_MAX_TEXT_BYTES = 100000;
 
+// The verdict itself is short, but reasoning models spend output tokens on
+// thinking before they return it.
+const AI_MODERATION_MAX_OUTPUT_TOKENS = 4000;
+
 // Reclaim outbox events stuck in "processing" (e.g. a crashed request) after
 // this many seconds so they are retried instead of stalling forever.
 const AI_MODERATION_OUTBOX_LEASE_SECONDS = 300;
@@ -23,7 +27,11 @@ const AI_MODERATION_OUTBOX_MAX_ATTEMPTS = 10;
 const AI_MODERATION_OUTBOX_RETRY_COOLDOWN_SECONDS = 86400;
 
 /**
- * Evaluate text with a forced structured-output tool call.
+ * Evaluate text with the profile's decision model or chat model.
+ *
+ * With a decision model configured, evaluation escalates: the decision model
+ * answers first, the chat (reasoning) model takes what it cannot decide, and
+ * whatever that model cannot decide either goes to human review.
  */
 function _ai_moderation_evaluate($text, array $options = []) {
   $profile_id = !empty($options['profile']) ? $options['profile'] : 'default';
@@ -57,6 +65,57 @@ function _ai_moderation_evaluate($text, array $options = []) {
     ];
   }
 
+  $context = [
+    // AIApi::buildContext() preserves this explicit operation override.
+    'operation' => 'moderation',
+    // Moderation must inspect abusive input rather than block it before it
+    // reaches the classifier.
+    'disable_guardrails' => TRUE,
+  ];
+  if ($profile['site_context'] !== 'respect_config') {
+    $context['disable_site_context'] = TRUE;
+  }
+
+  if ($profile['decision_model'] === '') {
+    return _ai_moderation_evaluate_chat($text, $profile, $prefilter, $profile_id, $context, $options);
+  }
+
+  $decision = NULL;
+  $parsed = _ai_moderation_decide($text, $profile, $context);
+  if ($parsed !== NULL) {
+    $decision = _ai_moderation_finalize_verdict($parsed, $profile, $prefilter, $profile_id, $profile['decision_model'], 'decision');
+    if (!_ai_moderation_is_undecided($decision)) {
+      return $decision;
+    }
+  }
+
+  $verdict = _ai_moderation_evaluate_chat($text, $profile, $prefilter, $profile_id, $context, $options);
+  if ($verdict['verdict'] === 'error' && $decision !== NULL && $decision['verdict'] !== 'error') {
+    // Keep the undecided score for the moderator instead of an error.
+    $verdict = $decision;
+  }
+  if ($verdict['verdict'] !== 'error' && _ai_moderation_is_undecided($verdict)) {
+    $verdict['verdict'] = 'review';
+    $verdict['action'] = 'review';
+  }
+  return $verdict;
+}
+
+/**
+ * Check whether a verdict is too uncertain to act on without another opinion.
+ *
+ * That is a failed evaluation, a score in the review band, or a score that
+ * allows the text while a violation category was still identified.
+ */
+function _ai_moderation_is_undecided(array $verdict) {
+  return !in_array($verdict['verdict'], ['allow', 'block'], TRUE)
+    || ($verdict['verdict'] === 'allow' && !empty($verdict['categories']));
+}
+
+/**
+ * Evaluate text with the profile's chat model.
+ */
+function _ai_moderation_evaluate_chat($text, array $profile, array $prefilter, $profile_id, array $context, array $options) {
   $model = !empty($options['model']) ? $options['model'] : $profile['model'];
   if (empty($model)) {
     $model = _ai_moderation_default_model();
@@ -73,76 +132,9 @@ function _ai_moderation_evaluate($text, array $options = []) {
 
   $messages = _ai_moderation_messages($text, $profile);
   $tool = _ai_moderation_verdict_tool();
-  $context = [
-    // AIApi::buildContext() preserves this explicit operation override.
-    'operation' => 'moderation',
-    // Moderation must inspect abusive input rather than block it before it
-    // reaches the classifier.
-    'disable_guardrails' => TRUE,
-  ];
-  if ($profile['site_context'] !== 'respect_config') {
-    $context['disable_site_context'] = TRUE;
-  }
-
-  // Fast path: use native decision evaluation when a decision-capable model
-  // is available.
-  $is_decision_model = FALSE;
-  if (method_exists($api, 'getDecisionModels')) {
-    $decision_models = $api->getDecisionModels();
-    if (isset($decision_models[$stripped_model]) || isset($decision_models[$model])) {
-      $is_decision_model = TRUE;
-    }
-  }
-
-  if ($is_decision_model && method_exists($api, 'decide')) {
-    $policy = trim((string) $profile['prompt']) ?: 'Evaluate if the text contains prohibited, toxic, abusive, threatening, or harmful content.';
-    $questions = [
-      [
-        'id' => 'is_violation',
-        'type' => 'boolean',
-        'prompt' => 'Does this text violate the moderation policy? Policy: ' . $policy,
-      ],
-      [
-        'id' => 'severity_score',
-        'type' => 'score',
-        'prompt' => 'Rate the severity of policy violation from 0 (completely safe) to 100 (severe violation).',
-      ],
-    ];
-
-    try {
-      $decisions = $api->decide($text, $questions, $stripped_model, $context);
-      $indexed = [];
-      foreach ((array) $decisions as $d) {
-        if (is_array($d) && isset($d['id'])) {
-          $indexed[$d['id']] = $d;
-        }
-      }
-      $violation = !empty($indexed['is_violation']['answer']);
-      $probability = isset($indexed['is_violation']['probability']) ? (float) $indexed['is_violation']['probability'] : 0.0;
-      $score = isset($indexed['severity_score']['answer']) && is_numeric($indexed['severity_score']['answer'])
-        ? (float) $indexed['severity_score']['answer']
-        : ($violation ? round($probability * 100) : round((1.0 - $probability) * 20));
-
-      // Verdict, category and reason values must use the approved codes;
-      // _ai_moderation_finalize_verdict() re-derives the verdict from the
-      // score bands and rejects non-finite scores.
-      $parsed = [
-        'score' => $score,
-        'verdict' => $score > $profile['band_review_max'] ? 'block' : ($score > $profile['band_allow_max'] ? 'review' : 'allow'),
-        'categories' => $violation ? ['other'] : [],
-        'reason' => $violation ? 'other' : 'none',
-      ];
-
-      return _ai_moderation_finalize_verdict($parsed, $profile, $prefilter, $profile_id, $model, 'decision');
-    }
-    catch (\Throwable $e) {
-      watchdog('ai_moderation', 'Decision moderation request failed [@code] (@type; @identifier); falling back to chat.', _ai_moderation_exception_log_context($e, $model), WATCHDOG_WARNING);
-    }
-  }
-
   $fallback_allowed = TRUE;
   try {
-    $response = $api->chatWithTools($stripped_model, $messages, [$tool], 0, 400, 'required', $context);
+    $response = $api->chatWithTools($stripped_model, $messages, [$tool], 0, AI_MODERATION_MAX_OUTPUT_TOKENS, 'required', $context);
     if (($response['finish_reason'] ?? '') === 'guardrail_blocked') {
       return _ai_moderation_failure($profile, t('The moderation request was blocked before a verdict was returned.'), $prefilter, $profile_id, $model);
     }
@@ -161,7 +153,7 @@ function _ai_moderation_evaluate($text, array $options = []) {
   if ($fallback_allowed) {
     try {
       $fallback_messages = _ai_moderation_messages($text, $profile, TRUE);
-      $content = ai_chat($model, $fallback_messages, 0, 400, FALSE, $context);
+      $content = ai_chat($model, $fallback_messages, 0, AI_MODERATION_MAX_OUTPUT_TOKENS, FALSE, $context);
       $parsed = _ai_moderation_parse_json_response((string) $content);
       if ($parsed !== NULL) {
         return _ai_moderation_finalize_verdict($parsed, $profile, $prefilter, $profile_id, $model, 'json');
@@ -173,6 +165,73 @@ function _ai_moderation_evaluate($text, array $options = []) {
   }
 
   return _ai_moderation_failure($profile, t('The model did not return a valid moderation verdict.'), $prefilter, $profile_id, $model);
+}
+
+/**
+ * Ask the profile's decision model to score, and optionally categorize, text.
+ *
+ * @return array|null
+ *   Score, verdict, categories and reason for
+ *   _ai_moderation_finalize_verdict(), or NULL when the model is unavailable or
+ *   its response is unusable, so the caller can use the chat model.
+ */
+function _ai_moderation_decide($text, array $profile, array $context) {
+  $model = $profile['decision_model'];
+  $categories = empty($profile['decision_categories']) ? [] : [
+    'spam' => 'Is this text commercial spam or unsolicited promotion?',
+    'scam' => 'Is this text a scam, fraud, or phishing attempt?',
+    'harassment' => 'Does this text insult, harass, or demean a person or group?',
+    'threat' => 'Does this text threaten violence or harm against someone?',
+    'explicit_content' => 'Does this text contain sexually explicit material?',
+  ];
+  $questions = [
+    [
+      'id' => 'severity',
+      'type' => 'score',
+      'prompt' => "How seriously does this submission violate the community policy, from 0 (no violation) to 100 (severe violation)?\n\nCommunity policy:\n" . trim($profile['prompt']),
+    ],
+  ];
+  foreach ($categories as $id => $prompt) {
+    $questions[] = ['id' => $id, 'type' => 'boolean', 'prompt' => $prompt];
+  }
+
+  try {
+    $stripped_model = '';
+    $api = ai_get_api_for_model($model, $stripped_model);
+    if (!$api) {
+      watchdog('ai_moderation', 'Decision model @model is unavailable; using the chat model.', ['@model' => $model], WATCHDOG_WARNING);
+      return NULL;
+    }
+    $answers = array_column($api->decide($text, $questions, $stripped_model, $context), NULL, 'id');
+  }
+  catch (\Throwable $e) {
+    watchdog('ai_moderation', 'Decision moderation request failed [@code] (@type; @identifier); using the chat model.', _ai_moderation_exception_log_context($e, $model), WATCHDOG_WARNING);
+    return NULL;
+  }
+
+  $score = $answers['severity']['answer'] ?? NULL;
+  if (!is_numeric($score)) {
+    watchdog('ai_moderation', 'Decision model @model returned no severity score; using the chat model.', ['@model' => $model], WATCHDOG_WARNING);
+    return NULL;
+  }
+  $matches = [];
+  foreach (array_keys($categories) as $id) {
+    if (!empty($answers[$id]['answer'])) {
+      $matches[$id] = (float) ($answers[$id]['probability'] ?? 0);
+    }
+  }
+  arsort($matches);
+  $verdict = _ai_moderation_score_verdict((int) round($score), $profile);
+  // Categories may be off, or a violation may fit none of them.
+  if (!$matches && $verdict !== 'allow') {
+    $matches['other'] = 1.0;
+  }
+  return [
+    'score' => $score,
+    'verdict' => $verdict,
+    'categories' => array_keys($matches),
+    'reason' => (string) (array_key_first($matches) ?? 'none'),
+  ];
 }
 
 /**
@@ -228,17 +287,21 @@ function _ai_moderation_profile($profile_id, array $options) {
     'label' => ucfirst(str_replace('_', ' ', $profile_id)),
     'prompt' => '',
     'model' => $config->get('default_model') ?: '',
+    'decision_model' => '',
+    'decision_categories' => FALSE,
     'band_allow_max' => 9,
     'band_review_max' => 70,
     'on_failure' => 'review',
     'enforce' => 'log_only',
     'site_context' => 'off',
   ];
-  foreach (['prompt', 'model', 'site_context', 'on_failure', 'enforce', 'band_allow_max', 'band_review_max'] as $key) {
+  foreach (['prompt', 'model', 'decision_model', 'decision_categories', 'site_context', 'on_failure', 'enforce', 'band_allow_max', 'band_review_max'] as $key) {
     if (array_key_exists($key, $options)) {
       $profile[$key] = $options[$key];
     }
   }
+  $profile['decision_model'] = (string) $profile['decision_model'];
+  $profile['decision_categories'] = !empty($profile['decision_categories']);
   $profile['band_allow_max'] = max(0, min(100, (int) $profile['band_allow_max']));
   $profile['band_review_max'] = max($profile['band_allow_max'], min(100, (int) $profile['band_review_max']));
   if (!in_array($profile['on_failure'], ['review', 'allow', 'block'], TRUE)) {
@@ -261,6 +324,8 @@ function _ai_moderation_default_profile() {
     'label' => t('Default moderation profile'),
     'prompt' => t('This is a community forum. Flag spam, scams, harassment, threats, explicit material, or content that is unsuitable for the community.'),
     'model' => '',
+    'decision_model' => '',
+    'decision_categories' => FALSE,
     'band_allow_max' => 9,
     'band_review_max' => 70,
     'on_failure' => 'review',

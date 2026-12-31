@@ -40,6 +40,8 @@ function ai_moderation_settings_form($form, &$form_state) {
     $configured_chat_models[] = $config->get('default_model');
   }
   $model_options = _ai_moderation_augment_model_options(['' => t('- Use default chat model -')] + $models, $configured_chat_models);
+  $decision_models = ai_get_all_decision_models() ?: [];
+  $decision_model_options = _ai_moderation_augment_model_options(['' => t('- None (use the chat model) -')] + $decision_models, array_column($profiles, 'decision_model'));
   $level_ranges = ai_moderation_level_ranges();
 
   $form['profiles'] = [
@@ -76,7 +78,25 @@ function ai_moderation_settings_form($form, &$form_state) {
       '#options' => $model_options,
       '#default_value' => $profile['model'],
       '#disabled' => empty($models),
-      '#description' => empty($models) ? t('Enable a chat-capable AI provider before using moderation.') : t('Leave default to use the global moderation/default chat model.'),
+      '#description' => empty($models) ? t('No chat-capable AI provider is enabled. Enable one, or choose a decision model below.') : t('Leave default to use the global moderation/default chat model. With a decision model set below, this model only sees what the decision model cannot decide, so a stronger reasoning model fits here.'),
+    ];
+    $form['profiles'][$id]['decision_model'] = [
+      '#type' => 'select',
+      '#title' => t('Decision model'),
+      '#options' => $decision_model_options,
+      '#default_value' => $profile['decision_model'],
+      '#description' => t('Optional. A decision model scores how seriously the text violates the policy, without writing text. When it cannot decide (a score in the review range or a failed call), the model above decides. If that model cannot decide either, the submission goes to the review queue.'),
+    ];
+    $form['profiles'][$id]['decision_categories'] = [
+      '#type' => 'checkbox',
+      '#title' => t('Check each violation category separately'),
+      '#default_value' => $profile['decision_categories'],
+      '#description' => t('Also asks the decision model about spam, scams, harassment, threats, and explicit content, one question each, in the same request. Moderators see which ones matched, and a match on an otherwise allowed score is escalated. When off, only the overall policy violation is scored.'),
+      '#states' => [
+        'invisible' => [
+          ':input[name="profiles[' . $id . '][decision_model]"]' => ['value' => ''],
+        ],
+      ],
     ];
     $form['profiles'][$id]['bands'] = [
       '#type' => 'container',
@@ -133,6 +153,8 @@ function ai_moderation_settings_form($form, &$form_state) {
       'label' => t('New moderation profile'),
       'prompt' => t('This is a community forum. Flag spam, scams, harassment, threats, explicit material, or content that is unsuitable for the community.'),
       'model' => '',
+      'decision_model' => '',
+      'decision_categories' => FALSE,
       'band_allow_max' => 30,
       'band_review_max' => 70,
       'on_failure' => 'review',
@@ -170,6 +192,24 @@ function ai_moderation_settings_form($form, &$form_state) {
       '#options' => $model_options,
       '#default_value' => $new_profile['model'],
       '#disabled' => empty($models),
+    ];
+    $form['new_profile']['decision_model'] = [
+      '#type' => 'select',
+      '#title' => t('Decision model'),
+      '#options' => $decision_model_options,
+      '#default_value' => $new_profile['decision_model'],
+      '#description' => t('Optional. A decision model scores how seriously the text violates the policy, without writing text. When it cannot decide (a score in the review range or a failed call), the model above decides. If that model cannot decide either, the submission goes to the review queue.'),
+    ];
+    $form['new_profile']['decision_categories'] = [
+      '#type' => 'checkbox',
+      '#title' => t('Check each violation category separately'),
+      '#default_value' => $new_profile['decision_categories'],
+      '#description' => t('Also asks the decision model about spam, scams, harassment, threats, and explicit content, one question each, in the same request. Moderators see which ones matched, and a match on an otherwise allowed score is escalated. When off, only the overall policy violation is scored.'),
+      '#states' => [
+        'invisible' => [
+          ':input[name="new_profile[decision_model]"]' => ['value' => ''],
+        ],
+      ],
     ];
     $form['new_profile']['band_allow_max'] = [
       '#type' => 'number',
@@ -268,7 +308,7 @@ function ai_moderation_settings_form($form, &$form_state) {
     '#title' => t('Enable prefilter'),
     '#default_value' => !empty($prefilter['enabled']),
     '#disabled' => empty($moderation_models) && empty($prefilter['enabled']),
-    '#description' => empty($moderation_models) ? t('Requires an enabled provider that advertises moderation support.') : t('Unavailable or failed prefilter calls fall back to chat evaluation.'),
+    '#description' => empty($moderation_models) ? t('Requires an enabled provider that advertises moderation support.') : t('Unavailable or failed prefilter calls fall back to normal profile evaluation.'),
   ];
   $form['prefilter']['model'] = [
     '#type' => 'select',
@@ -378,6 +418,8 @@ function ai_moderation_settings_form_submit($form, &$form_state) {
       'label' => trim($profile['label']),
       'prompt' => trim($profile['prompt']),
       'model' => $profile['model'],
+      'decision_model' => $profile['decision_model'],
+      'decision_categories' => !empty($profile['decision_categories']),
       'band_allow_max' => (int) $profile['bands']['band_allow_max'],
       'band_review_max' => (int) $profile['bands']['band_review_max'],
       'on_failure' => $profile['on_failure'],
@@ -431,6 +473,8 @@ function ai_moderation_settings_form_save_profile_submit($form, &$form_state) {
     'label' => trim($values['label']),
     'prompt' => trim($values['prompt']),
     'model' => $values['model'],
+    'decision_model' => $values['decision_model'],
+    'decision_categories' => !empty($values['decision_categories']),
     'band_allow_max' => (int) $values['band_allow_max'],
     'band_review_max' => (int) $values['band_review_max'],
     'on_failure' => $values['on_failure'],

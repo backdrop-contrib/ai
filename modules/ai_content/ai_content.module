@@ -63,6 +63,104 @@ function _ai_content_extract_chat_text($response, $fallback) {
 }
 
 /**
+ * Message shown when a tool has no text to work with.
+ */
+function _ai_content_empty_message() {
+  return t('This content has no text yet. Add some text, then try again.');
+}
+
+/**
+ * Reports a failed request together with the model that failed.
+ */
+function _ai_content_error_message(\Throwable $e, $model) {
+  backdrop_set_message($model === ''
+    ? t('No AI model is available. @error', ['@error' => $e->getMessage()])
+    : t('The request to @model failed: @error', ['@model' => $model, '@error' => $e->getMessage()]), 'error');
+}
+
+/**
+ * Markup naming the provider and model that handled a request.
+ */
+function _ai_content_model_markup($model) {
+  return $model === '' ? '' : '<p class="description ai-content-model">' . t('Model: @model', ['@model' => $model]) . '</p>';
+}
+
+/**
+ * Button that copies a suggested title to the node title field.
+ */
+function _ai_content_title_button($suggestion) {
+  $title = trim(preg_replace('/\s+/', ' ', strip_tags($suggestion)), " \"'*#\u{201C}\u{201D}");
+  if ($title === '') {
+    return '';
+  }
+  return '<p><button type="button" class="button-secondary ai-content-use-title"' . backdrop_attributes(['data-title' => mb_substr($title, 0, 255)]) . '>' . t('Use this title') . '</button></p>';
+}
+
+/**
+ * Splits a model's list of terms into clean, unique term names.
+ */
+function _ai_content_parse_terms($text) {
+  $terms = [];
+  foreach (preg_split('/[,;\r\n]+/', strip_tags($text)) as $term) {
+    $term = trim(preg_replace('/^\s*(?:[-*\x{2022}]|\d+[.)])\s+/u', '', $term), " \t\"'*.");
+    if ($term !== '') {
+      $terms += [mb_strtolower($term) => $term];
+    }
+  }
+  return array_values($terms);
+}
+
+/**
+ * Buttons that add suggested terms to each taxonomy field on the form.
+ */
+function _ai_content_term_buttons(array $terms, array $form) {
+  $buttons = '';
+  if ($terms && !empty($form['#node']->type)) {
+    foreach (field_info_instances('node', $form['#node']->type) as $field_name => $instance) {
+      $field = field_info_field($field_name);
+      if ($field['type'] === 'taxonomy_term_reference' && isset($form[$field_name]) && (!isset($form[$field_name]['#access']) || $form[$field_name]['#access'])) {
+        $buttons .= '<button type="button" class="button-secondary ai-content-add-terms"' . backdrop_attributes([
+          'data-field' => 'field-name-' . strtr($field_name, '_', '-'),
+          'data-terms' => json_encode($terms),
+        ]) . '>' . t('Add to @field', ['@field' => $instance['label']]) . '</button> ';
+      }
+    }
+  }
+  return $buttons === '' ? '' : '<div>' . $buttons . '<span class="ai-content-status" role="status"></span></div>';
+}
+
+/**
+ * Prepares text for a prompt, and tells the editor if it had to be cut.
+ */
+function _ai_content_limit_text($value, $limit = 30000) {
+  $text = AIContentExtractor::htmlToMarkdown($value);
+  if (mb_strlen($text) > $limit) {
+    backdrop_set_message(t('This content is too long to send in full. Only the first @count characters were used.', ['@count' => number_format($limit)]), 'warning');
+    $text = mb_substr($text, 0, $limit);
+  }
+  return $text;
+}
+
+/**
+ * Lists the tones editors can choose from, keyed by the wording sent to the AI.
+ */
+function _ai_content_tones() {
+  $tones = array_filter(array_map('trim', preg_split('/\R/', (string) config_get('ai_content.settings', 'tones'))), 'strlen');
+  if (!$tones) {
+    // Sites that have not saved a list yet.
+    $tones = ['Friendly', 'Professional', 'Helpful', 'High school level reader', 'College level reader', "Explain like I'm 5"];
+  }
+  return array_combine($tones, $tones);
+}
+
+/**
+ * Sentence added to a prompt when the editor picked a tone.
+ */
+function _ai_content_tone_instruction(array $form_state, $key) {
+  return empty($form_state['values'][$key]) ? '' : ' Write it in this tone: ' . $form_state['values'][$key] . '.';
+}
+
+/**
  * Get the language being edited in a node form.
  */
 function _ai_content_get_form_language(array $form_state, $entity = NULL) {
@@ -227,6 +325,15 @@ function ai_content_settings_form($form, &$form_state) {
     '#description' => t('Select the moderation model to use for text analysis.'),
   ];
 
+  $form['features']['tones'] = [
+    '#type' => 'textarea',
+    '#title' => t('Content tones'),
+    '#default_value' => implode("\n", _ai_content_tones()),
+    '#description' => t('The tones editors can choose from when they adjust text, suggest a title or create a summary. Enter one per line. The wording is sent to the AI as written.'),
+    '#rows' => 8,
+    '#required' => TRUE,
+  ];
+
   $form['features']['tone_adjustment'] = [
     '#type' => 'checkbox',
     '#title' => t('Enable Tone Adjustment'),
@@ -270,8 +377,8 @@ function ai_content_settings_form($form, &$form_state) {
   $form['features']['tone_adjustment_settings']['tone_adjustment_max_tokens'] = [
     '#type' => 'number',
     '#title' => t('Max Tokens'),
-    '#default_value' => $config->get('tone_adjustment_max_tokens') ?? 2048,
-    '#description' => t('The maximum number of tokens to include in the output.'),
+    '#default_value' => $config->get('tone_adjustment_max_tokens') ?? 8192,
+    '#description' => t('The maximum number of tokens to include in the output. The result is about as long as the original text, at roughly 4 characters per token. Check that your model allows this many.'),
   ];
 
 
@@ -469,14 +576,7 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
             '#type' => 'select',
             '#title' => t('Choose tone'),
             '#description' => t('Adjust/reword the body content to match the target audience.'),
-            '#options' => [
-              'friendly' => t('Friendly'),
-              'professional' => t('Professional'),
-              'helpful' => t('Helpful'),
-              'high_school' => t('High school level reader'),
-              'college' => t('College level reader'),
-              'explain_5' => t('Explain like I\'m 5'),
-            ],
+            '#options' => _ai_content_tones(),
           ],
         ],
       ],
@@ -487,6 +587,14 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
         'ajax_callback' => 'ai_content_entity_field_summarize',
         'button_text' => t('Summarize'),
         'response_wrapper' => 'ai-summarize-response',
+        'extra_fields' => [
+          'summary_tone' => [
+            '#type' => 'select',
+            '#title' => t('Choose tone'),
+            '#options' => _ai_content_tones(),
+            '#empty_option' => t('- No preference -'),
+          ],
+        ],
       ],
       'title_suggestion' => [
         'fieldset' => 'ai_suggest_title',
@@ -495,6 +603,14 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
         'ajax_callback' => 'ai_content_suggest_title',
         'button_text' => t('Suggest title'),
         'response_wrapper' => 'ai-suggest-title-response',
+        'extra_fields' => [
+          'title_tone' => [
+            '#type' => 'select',
+            '#title' => t('Choose tone'),
+            '#options' => _ai_content_tones(),
+            '#empty_option' => t('- No preference -'),
+          ],
+        ],
       ],
       'taxonomy_suggestion' => [
         'fieldset' => 'ai_suggest',
@@ -505,6 +621,8 @@ function ai_content_form_node_form_alter(&$form, &$form_state, $form_id) {
         'response_wrapper' => 'ai-suggest-response',
       ],
     ];
+
+    $form['#attached']['js'][] = backdrop_get_path('module', 'ai_content') . '/js/ai_content.js';
 
     // Add functionality based on enabled settings.
     foreach ($features as $key => $feature) {
@@ -697,17 +815,23 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
   $target_field = !empty($form_state['values']['target_field']) ? $form_state['values']['target_field'] : '__full_node__';
   if (!empty($target_field)) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
-    $tone = $form_state['values']['ai_tone_edit']['tone'];
+    $tone = isset($form_state['values']['tone']) ? $form_state['values']['tone'] : '';
 
     if (!empty($target_field_value)) {
       // Fetch settings for tone adjustment.
       $model = _ai_content_resolve_model('tone_adjustment_model');
       $temperature = $content_config->get('tone_adjustment_temperature') ?? 0.7;
-      $max_tokens = $content_config->get('tone_adjustment_max_tokens') ?? 2048;
+      $max_tokens = $content_config->get('tone_adjustment_max_tokens') ?? 8192;
       $prompt = $content_config->get('tone_adjustment_prompt') ?? 'Change the tone of the following text to be {{ tone }} using the same language as the input text.';
 
+      // The result is about as long as the source, at roughly 4 characters per token.
+      $source = _ai_content_limit_text($target_field_value);
+      if (mb_strlen($source) / 4 > $max_tokens) {
+        backdrop_set_message(t('The result may be cut off, because this text is longer than the tone adjustment Max Tokens setting (@count) allows. An administrator can raise it in the AI Content settings.', ['@count' => $max_tokens]), 'warning');
+      }
+
       // Replace the {{ tone }} placeholder in the prompt.
-      $final_prompt = str_replace('{{ tone }}', $tone, $prompt) . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = str_replace('{{ tone }}', $tone, $prompt) . "\r\n\"" . $source . "\"";
 
       try {
         $response = ai_chat(
@@ -724,17 +848,17 @@ function ai_content_entity_adjust_tone($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No result could be generated.'));
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for tone adjustment.');
   }
 
-  $form['ai_tone_edit']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_tone_edit']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_tone_edit']['response'];
 }
 
@@ -764,7 +888,7 @@ function ai_content_entity_field_summarize($form, &$form_state) {
       $prompt = $content_config->get('summarization_prompt') ?? 'Create a detailed summary of the following text in less than 130 words.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = $prompt . _ai_content_tone_instruction($form_state, 'summary_tone') . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(
@@ -781,17 +905,17 @@ function ai_content_entity_field_summarize($form, &$form_state) {
         $text = _ai_content_extract_chat_text($response, t('No result could be generated.'));
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for summarization.');
   }
 
-  $form['ai_summarize']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_summarize']['response']['#markup'] = _ai_content_safe_markup($text) . _ai_content_model_markup($model ?? '');
   return $form['ai_summarize']['response'];
 }
 
@@ -821,7 +945,7 @@ function ai_content_suggest_title($form, &$form_state) {
       $prompt = $content_config->get('title_prompt') ?? 'Suggest an SEO-friendly title for the following content in 10 words or less.';
 
       // Prepare the prompt by injecting the field value.
-      $final_prompt = $prompt . "\r\n\"" . mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900) . "\"";
+      $final_prompt = $prompt . _ai_content_tone_instruction($form_state, 'title_tone') . "\r\n\"" . _ai_content_limit_text($target_field_value) . "\"";
 
       try {
         $response = ai_chat(
@@ -835,20 +959,26 @@ function ai_content_suggest_title($form, &$form_state) {
           ['operation' => 'content_tools']
         );
 
-        $text = _ai_content_extract_chat_text($response, t('No title could be generated from the provided input.'));
+        $text = _ai_content_extract_chat_text($response, '');
+        if ($text !== '') {
+          $title = $text;
+        }
+        else {
+          $text = t('No title could be generated from the provided input.');
+        }
       }
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for title suggestion.');
   }
 
-  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_suggest_title']['response']['#markup'] = _ai_content_safe_markup($text) . (isset($title) ? _ai_content_title_button($title) : '') . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest_title']['response'];
 }
 
@@ -871,7 +1001,7 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
 
     if (!empty($target_field_value)) {
-      $truncated_value = mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 3900);
+      $truncated_value = _ai_content_limit_text($target_field_value);
 
       // Get settings from the configuration.
       $prompt = $content_config->get('taxonomy_prompt') ?? 'Suggest five words to classify the following text.';
@@ -891,19 +1021,26 @@ function ai_content_entity_suggest_taxonomy($form, &$form_state) {
           ['operation' => 'content_tools']
         );
 
-        $text = _ai_content_extract_chat_text($response, t('No terms could be generated from the provided input.'));
+        $text = _ai_content_extract_chat_text($response, '');
+        if ($text !== '') {
+          $terms = _ai_content_parse_terms($text);
+        }
+        else {
+          $text = t('No terms could be generated from the provided input.');
+        }
       }
       catch (\Throwable $e) {
+        _ai_content_error_message($e, $model);
         $text = t('An error occurred while processing your request.');
       }
     } else {
-      $text = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $text = _ai_content_empty_message();
     }
   } else {
     $text = t('No field selected for suggestion.');
   }
 
-  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text);
+  $form['ai_suggest']['response']['#markup'] = _ai_content_safe_markup($text) . (isset($terms) ? _ai_content_term_buttons($terms, $form) : '') . _ai_content_model_markup($model ?? '');
   return $form['ai_suggest']['response'];
 }
 
@@ -930,7 +1067,7 @@ function ai_content_entity_analyze_content($form, &$form_state) {
     $target_field_value = _ai_content_get_selected_field_text($form_state, $target_field, isset($form['#node']) ? $form['#node'] : NULL);
 
     if (!empty($target_field_value)) {
-      $truncated_value = mb_substr(AIContentExtractor::htmlToMarkdown($target_field_value), 0, 8000);
+      $truncated_value = _ai_content_limit_text($target_field_value, 8000);
 
       try {
         // Use the moderation API with the configured model
@@ -978,17 +1115,17 @@ function ai_content_entity_analyze_content($form, &$form_state) {
       }
 
       catch (\Throwable $e) {
-        backdrop_set_message('Error: ' . $e->getMessage(), 'error');
+        _ai_content_error_message($e, $moderation_model);
         $output = t('An error occurred while processing your request.');
       }
     } else {
-      $output = t('The @field field has no text. Please supply content to the @field field.', ['@field' => $target_field]);
+      $output = _ai_content_empty_message();
     }
   } else {
     $output = t('No field selected for analysis.');
   }
 
-  $form['ai_moderate']['response']['#markup'] = $output;
+  $form['ai_moderate']['response']['#markup'] = $output . _ai_content_model_markup(!empty($target_field_value) ? $moderation_model : '');
   return $form['ai_moderate']['response'];
 }
 

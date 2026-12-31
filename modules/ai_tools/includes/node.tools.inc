@@ -217,14 +217,19 @@ function ai_tools_execute_get_node_info(array $args) {
 /**
  * Leaves out unpublished nodes the current user could not open anyway.
  *
- * The 'node_access' query tag does not look at the published status.
+ * The 'node_access' query tag does nothing unless a module uses node access
+ * grants. Such a module decides about each unpublished node itself.
  *
  * @param SelectQuery $query
  *   A query on {node} with the alias 'n'.
  */
 function ai_tools_limit_unpublished_nodes($query) {
   global $user;
-  if (user_access('bypass node access') || user_access('administer nodes') || user_access('view any unpublished content')) {
+  if (module_implements('node_grants') || user_access('bypass node access') || user_access('administer nodes')) {
+    return;
+  }
+  // As in Node::access(), this permission does not apply to anonymous users.
+  if (user_access('view any unpublished content') && $user->uid) {
     return;
   }
   if (user_access('view own unpublished content') && $user->uid) {

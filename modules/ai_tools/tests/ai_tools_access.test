@@ -42,6 +42,21 @@ class AIToolsAccessTestCase extends BackdropWebTestCase {
       $this->assertEqual([], $this->runTool($other, $tool, $args)['results'] ?? NULL, "$tool hides a draft from other people.");
       $this->assertEqual($draft->nid, $this->runTool($author, $tool, $args)['results'][0]['nid'] ?? 0, "$tool shows a draft to its author.");
     }
+    user_role_grant_permissions(BACKDROP_ANONYMOUS_ROLE, ['access content', 'access content overview', 'view any unpublished content']);
+    $this->assertEqual([], $this->runTool(backdrop_anonymous_user(), 'list_content_entities', ['status' => 0])['results'] ?? NULL, 'Anonymous users never see drafts.');
+  }
+
+  /**
+   * A node access module decides who sees an unpublished node.
+   */
+  public function testUnpublishedNodesWithGrants() {
+    $this->backdropCreateContentType(['type' => 'article']);
+    // The test module lets authors see their own nodes.
+    $author = $this->backdropCreateUser(['access content', 'access content overview']);
+    $other = $this->backdropCreateUser(['access content', 'access content overview']);
+    $draft = $this->backdropCreateNode(['type' => 'article', 'status' => 0, 'uid' => $author->uid]);
+    $this->assertEqual($draft->nid, $this->runTool($author, 'list_content_entities', ['status' => 0])['results'][0]['nid'] ?? 0, 'A draft is shown to someone with a grant.');
+    $this->assertEqual([], $this->runTool($other, 'list_content_entities', ['status' => 0])['results'] ?? NULL, 'It is hidden from someone without one.');
   }
 
   /**

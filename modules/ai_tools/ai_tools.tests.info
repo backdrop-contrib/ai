@@ -6,3 +6,11 @@ file = tests/ai_webform_tools.test
 backdrop = 1.x
 php = 8.2
 
+
+[AIToolsAccessTestCase]
+name = AI tools content access
+description = Tools only return content the current user may see.
+group = AI Tools
+file = tests/ai_tools_access.test
+backdrop = 1.x
+php = 8.2

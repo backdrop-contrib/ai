@@ -137,6 +137,8 @@ function ai_tools_execute_list_content_entities(array $args) {
     ->condition('n.status', $status)
     ->orderBy('n.changed', 'DESC')
     ->range(0, $limit);
+  module_load_include('inc', 'ai_tools', 'includes/node.tools');
+  ai_tools_limit_unpublished_nodes($q);
 
   if (!empty($args['content_type'])) {
     $q->condition('n.type', $args['content_type']);

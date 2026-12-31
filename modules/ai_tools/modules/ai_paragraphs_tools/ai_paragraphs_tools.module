@@ -166,7 +166,7 @@ function ai_paragraphs_tools_field_supported($type) {
 }
 
 /**
- * Loads a host entity and checks the current user may update its root node.
+ * Loads a host entity and checks access to its node and the fields between.
  *
  * @return array
  *   [$entity, NULL] or [NULL, error array].
@@ -182,7 +182,13 @@ function ai_paragraphs_tools_load_host($type, $id, $op = 'update') {
   }
   $root = $entity;
   for ($i = 0; $root instanceof ParagraphsItemEntity && $i < 10; $i++) {
-    $root = $root->hostEntity();
+    $host = $root->hostEntity();
+    $field = field_info_field($root->field_name);
+    // The field that holds the paragraph may be hidden or locked on its own.
+    if ($host && $field && !field_access($op === 'view' ? 'view' : 'edit', $field, $root->hostEntityType(), $host)) {
+      return [NULL, ['error' => "Access denied: you may not $op field {$root->field_name}."]];
+    }
+    $root = $host;
   }
   if (!$root || empty($root->nid)) {
     return [NULL, ['error' => 'Could not resolve the node that owns this paragraph.']];
@@ -256,11 +262,16 @@ function ai_paragraphs_tools_apply_values(ParagraphsItemEntity $item, array $val
 
 /**
  * Summarises a paragraph item and its children.
+ *
+ * Leaves out fields the current user may not view.
  */
 function ai_paragraphs_tools_describe(ParagraphsItemEntity $item, $depth = 0) {
   $out = ['item_id' => (int) $item->item_id, 'bundle' => $item->bundle(), 'field_name' => $item->field_name, 'fields' => [], 'children' => []];
   foreach (field_info_instances('paragraphs_item', $item->bundle()) as $name => $instance) {
     $field = field_info_field($name);
+    if (!field_access('view', $field, 'paragraphs_item', $item)) {
+      continue;
+    }
     $items = $item->{$name}[LANGUAGE_NONE] ?? [];
     if ($field['type'] === 'paragraphs') {
       if ($depth < 3) {
@@ -346,6 +357,9 @@ function ai_paragraphs_tools_execute_get_paragraphs(array $args) {
   foreach (field_info_instances($args['host_type'], $host->type ?? $host->bundle()) as $fname => $instance) {
     $field = field_info_field($fname);
     if ($field['type'] !== 'paragraphs' || ($only !== '' && $only !== $fname)) {
+      continue;
+    }
+    if (!field_access('view', $field, $args['host_type'], $host)) {
       continue;
     }
     $items = $host->{$fname}[LANGUAGE_NONE] ?? [];

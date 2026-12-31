@@ -103,8 +103,6 @@ function _ai_mcp_post_handler() {
     $account = FALSE;
     $blocked = TRUE;
   }
-  global $user;
-  $original_user = $user;
   $execution_user = $account;
   if (!$execution_user) {
     if ($uid !== NULL && $uid > 0 && !$blocked) {
@@ -117,24 +115,9 @@ function _ai_mcp_post_handler() {
       ? backdrop_anonymous_user()
       : (object) ['uid' => 0, 'roles' => [], 'name' => ''];
   }
-  $session_state = backdrop_save_session();
-  $original_session = isset($_SESSION) ? $_SESSION : NULL;
-  backdrop_save_session(FALSE);
-  $_SESSION = [];
-  $user = $execution_user;
-  try {
-    $result = ai_mcp_jsonrpc_dispatch($body, $server);
-  }
-  finally {
-    $user = $original_user;
-    if ($original_session === NULL) {
-      unset($_SESSION);
-    }
-    else {
-      $_SESSION = $original_session;
-    }
-    backdrop_save_session($session_state);
-  }
+  $result = ai_mcp_run_as($execution_user, function () use ($body, $server) {
+    return ai_mcp_jsonrpc_dispatch($body, $server);
+  });
 
   // JSON-RPC notifications get an acknowledgement with no body.
   if ($result === NULL) {

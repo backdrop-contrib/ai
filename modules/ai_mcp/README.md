@@ -24,19 +24,29 @@ Exposes `ai_tools` as an MCP-compatible HTTP endpoint for the Backdrop CMS AI mo
 
 ### Write tools are off by default
 
-MCP has no approval step on the site: a tool call runs as soon as the client
-sends it, and any confirmation is left to the client. Each server therefore
-exposes only read-only tools unless **Allow write tools** is checked. With it
-off, write tools (marked *(writes)* in the tool list) are hidden from
-`tools/list` and refused by `tools/call`. A client misled by instructions
-hidden in content it read, such as text in an image, then cannot change the
-site through this server.
+Each server exposes only read-only tools unless **Allow write tools** is
+checked. With it off, write tools (marked *(writes)* in the tool list) are
+hidden from `tools/list` and refused by `tools/call`.
+
+### Changes wait for approval
+
+With **Allow write tools** on, a write tool call does not run right away. It
+waits on the **Approvals** page
+(`admin/config/services/mcp/approvals`) until someone who can manage MCP
+servers approves or rejects it. An approved call runs once, as the server's
+user. Requests expire after 3 days. A client misled by instructions hidden in
+content it read, such as text in an image, then cannot change the site by
+itself.
+
+**Run write tools without approval** turns this off for one server. While any
+server uses it, no MCP server on the site returns images or offers tools that
+read images.
 
 A tool counts as a write unless it declares `operation` as `read`, `explain`,
 `transform` or `propose`, and is not marked `destructive`.
 
 See [Tools, write access and prompt injection](../../docs/prompt-injection.md)
-for why write tools and image content are kept on separate servers.
+for the reasons behind these rules.
 
 ## Issues
 

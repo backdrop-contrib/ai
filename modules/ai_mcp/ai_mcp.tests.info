@@ -13,3 +13,11 @@ group = AI
 file = tests/ai_mcp.test
 backdrop = 1.x
 php = 8.2
+
+[AIMcpApprovalTestCase]
+name = AI MCP approvals
+description = Changes requested over MCP wait for a person to approve them.
+group = AI
+file = tests/ai_mcp.test
+backdrop = 1.x
+php = 8.2

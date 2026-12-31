@@ -26,7 +26,7 @@ The built-in tool families currently cover:
 - Config (read only)
 - Menus (read, plus create/edit/delete links), when the Menu module is enabled
 - Layouts (read, which layout renders a path, plus add/move/remove blocks)
-- Media (`ai_image_to_text`)
+- Media (`ai_image_to_text`, `view_image`)
 - Bee command help
 - Views, when the Views module is enabled
 

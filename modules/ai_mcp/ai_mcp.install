@@ -9,6 +9,30 @@ function ai_mcp_install() {
 }
 
 /**
+ * Implements hook_schema().
+ */
+function ai_mcp_schema() {
+  $schema['ai_mcp_pending_call'] = [
+    'description' => 'Write tool calls from MCP clients that wait for a person to approve them.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'server_id' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE, 'description' => 'The MCP server that received the call.'],
+      'uid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0, 'description' => 'The user the tool runs as.'],
+      'tool' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE, 'description' => 'The tool name.'],
+      'arguments' => ['type' => 'text', 'size' => 'big', 'not null' => TRUE, 'description' => 'JSON-encoded tool arguments.'],
+      'status' => ['type' => 'varchar', 'length' => 16, 'not null' => TRUE, 'default' => 'pending', 'description' => 'pending, running, done, failed, rejected or expired.'],
+      'created' => ['type' => 'int', 'not null' => TRUE, 'default' => 0, 'description' => 'When the client made the call.'],
+      'decided_by' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0, 'description' => 'The user who approved or rejected the call.'],
+      'decided_at' => ['type' => 'int', 'not null' => TRUE, 'default' => 0, 'description' => 'When the call was approved, rejected or expired.'],
+      'result' => ['type' => 'text', 'size' => 'big', 'not null' => FALSE, 'description' => 'What the tool returned.'],
+    ],
+    'primary key' => ['id'],
+    'indexes' => ['status_created' => ['status', 'created']],
+  ];
+  return $schema;
+}
+
+/**
  * Implements hook_requirements().
  */
 function ai_mcp_requirements($phase) {
@@ -29,3 +53,29 @@ function ai_mcp_update_1000() {
   return t('Moved MCP settings to the Web services configuration section.');
 }
 
+/**
+ * Add the table for write tool calls that wait for approval.
+ */
+function ai_mcp_update_1001() {
+  if (!db_table_exists('ai_mcp_pending_call')) {
+    // The table as it was when this update was written.
+    db_create_table('ai_mcp_pending_call', [
+      'fields' => [
+        'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+        'server_id' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+        'uid' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+        'tool' => ['type' => 'varchar', 'length' => 128, 'not null' => TRUE],
+        'arguments' => ['type' => 'text', 'size' => 'big', 'not null' => TRUE],
+        'status' => ['type' => 'varchar', 'length' => 16, 'not null' => TRUE, 'default' => 'pending'],
+        'created' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+        'decided_by' => ['type' => 'int', 'unsigned' => TRUE, 'not null' => TRUE, 'default' => 0],
+        'decided_at' => ['type' => 'int', 'not null' => TRUE, 'default' => 0],
+        'result' => ['type' => 'text', 'size' => 'big', 'not null' => FALSE],
+      ],
+      'primary key' => ['id'],
+      'indexes' => ['status_created' => ['status', 'created']],
+    ]);
+  }
+  menu_rebuild();
+  return t('Write tool calls from MCP clients now wait for approval at Configuration > Web services > MCP Servers > Approvals. A server can opt out in its settings.');
+}

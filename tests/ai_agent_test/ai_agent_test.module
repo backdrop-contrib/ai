@@ -278,6 +278,11 @@ function ai_agent_test_execute_test_routed_message(array $args) {
  * Tool executor used by approval tests.
  */
 function ai_agent_test_execute_test_write_message(array $args) {
+  // Leaves a trace, so tests can tell whether the write really ran.
+  global $user;
+  $writes = state_get('ai_agent_test_writes', []);
+  $writes[] = ['uid' => (int) $user->uid] + $args;
+  state_set('ai_agent_test_writes', $writes);
   return [
     'channel' => isset($args['channel']) ? (string) $args['channel'] : '',
     'message' => isset($args['message']) ? (string) $args['message'] : '',

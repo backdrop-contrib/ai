@@ -93,8 +93,9 @@ for multiple image files.
 Adds an AI prompt action to CKEditor editing workflows.
 
 ### **ai_content**
-Provides assistive tools for tone adjustment, summaries, title suggestions,
-and content analysis during the editing process.
+Provides assistive tools on the node form for tone adjustment, summaries, title
+and taxonomy suggestions, and content analysis. Buttons copy suggested titles
+and terms into the form, and the list of tones can be edited in the settings.
 
 ### **ai_dblog**
 Uses AI to help analyze watchdog errors and suggest likely explanations.

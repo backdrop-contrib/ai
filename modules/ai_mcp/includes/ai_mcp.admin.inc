@@ -159,7 +159,15 @@ function ai_mcp_server_form(array $form, array &$form_state, $server = NULL) {
     '#type'          => 'checkbox',
     '#title'         => t('Allow write tools'),
     '#default_value' => !$is_new && !empty($server['allow_write_tools']),
-    '#description'   => t('MCP has no approval step on this site: when a client calls a tool, it runs immediately, and any confirmation is up to the client. Leave this off to expose only read-only tools, so a client that has been misled (for example by instructions hidden in content it read) cannot change the site. Tools marked <em>(writes)</em> are only available when this is on. When it is on, tools marked <em>(reads images)</em> are not available and tools return a text placeholder instead of images, because text in an image could tell the client to change the site.'),
+    '#description'   => t('Offer tools that can change the site, marked <em>(writes)</em>. Each call waits until someone approves it on the <a href="@url">Approvals</a> page.', ['@url' => url('admin/config/services/mcp/approvals')]),
+  ];
+
+  $form['write_without_approval'] = [
+    '#type'          => 'checkbox',
+    '#title'         => t('Run write tools without approval'),
+    '#default_value' => !$is_new && !empty($server['write_without_approval']),
+    '#description'   => t('Changes run as soon as the client asks for them. A client that has been misled by something it read, such as text in a comment or an image, could then change the site. While any server uses this, no MCP server on this site returns images or offers tools marked <em>(reads images)</em>.'),
+    '#states'        => ['visible' => [':input[name="allow_write_tools"]' => ['checked' => TRUE]]],
   ];
 
   $form['actions'] = ['#type' => 'actions'];
@@ -231,6 +239,7 @@ function ai_mcp_server_form_submit(array $form, array &$form_state) {
     'uid'          => $uid_raw === '' ? 0 : (int) $uid_raw,
     'tools'        => $tools_clean,
     'allow_write_tools' => !empty($values['allow_write_tools']),
+    'write_without_approval' => !empty($values['allow_write_tools']) && !empty($values['write_without_approval']),
     'oauth_enabled'=> FALSE,
   ];
 

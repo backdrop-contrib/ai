@@ -8,6 +8,16 @@
  * using Streamable HTTP transport and JSON-RPC 2.0 protocol.
  */
 
+/**
+ * How long a write tool call waits for approval, in seconds.
+ */
+define('AI_MCP_APPROVAL_LIFETIME', 3 * 86400);
+
+/**
+ * How many calls one server may have waiting for approval.
+ */
+define('AI_MCP_APPROVAL_LIMIT', 50);
+
 // ---------------------------------------------------------------------------
 // Core hooks
 // ---------------------------------------------------------------------------
@@ -50,6 +60,22 @@ function ai_mcp_menu() {
     'type'             => MENU_NORMAL_ITEM,
   ];
 
+  $items['admin/config/services/mcp/list'] = [
+    'title'            => 'Servers',
+    'type'             => MENU_DEFAULT_LOCAL_TASK,
+    'weight'           => -10,
+  ];
+
+  // Write tool calls waiting for a person to approve them.
+  $items['admin/config/services/mcp/approvals'] = [
+    'title'            => 'Approvals',
+    'page callback'    => 'backdrop_get_form',
+    'page arguments'   => ['ai_mcp_approvals_form'],
+    'access callback'  => 'ai_mcp_admin_access',
+    'type'             => MENU_LOCAL_TASK,
+    'file'             => 'includes/ai_mcp.approvals.inc',
+  ];
+
   // Legacy path kept as redirect for backward compatibility.
   $items['admin/config/ai/mcp'] = [
     'page callback'    => 'ai_mcp_legacy_admin_redirect',
@@ -86,6 +112,56 @@ function ai_mcp_menu() {
   ];
 
   return $items;
+}
+
+/**
+ * Implements hook_cron().
+ */
+function ai_mcp_cron() {
+  // An old request may no longer make sense, so it cannot be approved later.
+  db_update('ai_mcp_pending_call')
+    ->fields(['status' => 'expired', 'decided_at' => REQUEST_TIME])
+    ->condition('status', 'pending')
+    ->condition('created', REQUEST_TIME - AI_MCP_APPROVAL_LIFETIME, '<')
+    ->execute();
+  db_delete('ai_mcp_pending_call')
+    ->condition('status', 'pending', '<>')
+    ->condition('created', REQUEST_TIME - 30 * 86400, '<')
+    ->execute();
+}
+
+/**
+ * Runs a callback as another user, then restores the current user.
+ *
+ * @param object $account
+ *   The user to run as.
+ * @param callable $callback
+ *   The code to run.
+ *
+ * @return mixed
+ *   Whatever the callback returned.
+ */
+function ai_mcp_run_as($account, callable $callback) {
+  global $user;
+  $original_user = $user;
+  $session_state = backdrop_save_session();
+  $original_session = isset($_SESSION) ? $_SESSION : NULL;
+  backdrop_save_session(FALSE);
+  $_SESSION = [];
+  $user = $account;
+  try {
+    return $callback();
+  }
+  finally {
+    $user = $original_user;
+    if ($original_session === NULL) {
+      unset($_SESSION);
+    }
+    else {
+      $_SESSION = $original_session;
+    }
+    backdrop_save_session($session_state);
+  }
 }
 
 /**

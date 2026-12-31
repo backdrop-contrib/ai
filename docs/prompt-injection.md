@@ -35,7 +35,7 @@ safe.
 | Caller | What happens when the model calls a write tool |
 |---|---|
 | AI Agents (`ai_agents`) | Agents are stricter than the table above: only `read` and `propose` tools run without approval. Anything else pauses the run with `needs_approval`, and a person must approve before the tool runs. A nested agent cannot ask for approval, so its write is not executed. |
-| MCP (`ai_mcp`) | Write tools are hidden unless the server has **Allow write tools** checked. When it is checked, the tool runs as soon as the client calls it, as the server's configured user. The site has no approval step; any confirmation is up to the MCP client. |
+| MCP (`ai_mcp`) | Write tools are hidden unless the server has **Allow write tools** checked. When it is checked, each call waits on the **Approvals** page until a person approves it, then runs once as the server's configured user. A server with **Run write tools without approval** checked runs them right away. |
 | Tool Explorer (`ai_tools`) | Write tool calls are refused unless **Allow write tools** is checked for the run. When it is checked, they run with no approval step. |
 | Field automator (`ai_field_automator`) | Only read-only tools run. Write tool calls are refused. |
 
@@ -43,9 +43,10 @@ Every tool loop runs only the tools it offered to the model. Content the
 model read can name any tool, so the call itself is not trusted.
 
 With MCP, the model making decisions lives in the outside client (Claude
-Desktop, an IDE, another agent). The site only answers its tool calls. A
-server with write tools on therefore trusts the client, and everything the
-client's model has read, with that user's permissions.
+Desktop, an IDE, another agent). The site only answers its tool calls, so a
+write tool call waits until a person approves it on the site. A server with
+**Run write tools without approval** on instead trusts the client, and
+everything the client's model has read, with that user's permissions.
 
 ## Images
 
@@ -70,11 +71,11 @@ So image content is kept away from anything that can write:
   wrong text into the generated alt text, filename or field value.
 - **Where writes run without approval.** A run that can see images must not be
   able to write, and a run that can write must not see images. Tools that read
-  images declare `'image_input' => TRUE` (`ai_image_to_text`,
-  `generate_alt_for_image`). An MCP server with **Allow write tools** on does
-  not offer them, and gets a text placeholder instead of any image or audio a
-  tool returns. The Tool Explorer refuses to combine them with **Allow write
-  tools**.
+  images declare `'image_input' => TRUE` (`view_image`, `ai_image_to_text`,
+  `generate_alt_for_image`). While any MCP server on the site has **Run write
+  tools without approval** on, no MCP server offers them, and clients get a
+  text placeholder instead of any image or audio a tool returns. The Tool
+  Explorer refuses to combine them with **Allow write tools**.
 
 ## Loading images
 
@@ -99,12 +100,11 @@ Any other code that reads an image for a model must:
 - Run each MCP server as a dedicated low-privilege user. Tool access is
   limited to that user's permissions.
 - Leave **Allow write tools** off unless the client must change the site.
-- Use separate servers for reading and writing. A read-only server can return
-  images and untrusted content; a write-enabled server should only expose the
-  tools it needs, through the **Allowed tools** list.
+- Expose only the tools the client needs, through the **Allowed tools** list.
+- Leave **Run write tools without approval** off. Read each request on the
+  **Approvals** page before approving it: the client may have been misled.
 
-The separation works per server. A client connected to a read-only server
-and a write-enabled server at the same time can read an image on one and call
-write tools on the other. The site cannot see that, so the client's own
-approval prompts are the only protection. Connect a client that reads
-untrusted content to read-only servers only, or keep its tool approvals on.
+A client can be connected to several servers at once, read an image on one and
+call write tools on another. The site cannot see that, so the image rule
+covers every MCP server on the site, not only the one that writes. It does not
+cover other sites or other tools the client can use.

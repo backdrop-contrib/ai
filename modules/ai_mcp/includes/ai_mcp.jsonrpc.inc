@@ -172,15 +172,30 @@ function ai_mcp_method_tools_call($id, array $params, array $server) {
     return ai_mcp_jsonrpc_error($id, -32602, 'Tool not available on this server');
   }
 
+  // Text the client has read may have told it to make this call, so a person
+  // approves changes before they run.
+  if (ai_mcp_tool_is_write($all_tools[$tool_name]) && !ai_mcp_server_skips_approval($server)) {
+    module_load_include('inc', 'ai_mcp', 'includes/ai_mcp.approvals');
+    $queued = ai_mcp_queue_call($server, $tool_name, $arguments);
+    return [
+      'jsonrpc' => '2.0',
+      'id'      => $id,
+      'result'  => [
+        'content' => [['type' => 'text', 'text' => json_encode($queued)]],
+        'isError' => isset($queued['error']),
+      ],
+    ];
+  }
+
   // Dispatch and wrap in MCP content envelope.
   try {
     // Content items pass through as they are, so a tool can return images.
     $content = ai_tools_dispatch_content($tool_name, $arguments);
-    // A server that can write never receives images or audio: instructions
-    // in them could steer the client into changing the site. Such servers
-    // get the same text rendering site callers get.
-    if (!empty($server['allow_write_tools']) && array_diff(array_column($content, 'type'), ['text'])) {
-      $content = [['type' => 'text', 'text' => ai_tools_content_to_text($content, 'this server allows write tools')]];
+    // Images and audio are left out while any server can write without
+    // approval: instructions in them could steer the client into changing
+    // the site. The client gets the same text rendering site callers get.
+    if (array_diff(array_column($content, 'type'), ['text']) && !ai_mcp_images_allowed($server)) {
+      $content = [['type' => 'text', 'text' => ai_tools_content_to_text($content, 'an MCP server on this site runs write tools without approval')]];
     }
     // Tools report failure as a top-level 'error' key. MCP expects tool
     // execution errors to be flagged with isError so clients notice them.

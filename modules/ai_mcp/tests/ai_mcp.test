@@ -352,22 +352,195 @@ class AIMcpContentResultTestCase extends BackdropWebTestCase {
   }
 
   /**
-   * Tests that servers allowing write tools never receive images.
+   * Tests that images are left out while a server can write unapproved.
    */
-  public function testWriteServerGetsNoImages() {
+  public function testImagesNeedApprovedWrites() {
     $server = ['id' => 'test', 'label' => 'Test', 'tools' => [], 'allow_write_tools' => TRUE, 'auth_key_hash' => ai_mcp_hash_token('x')];
+    $image_tool = ['operation' => 'read', 'image_input' => TRUE];
 
     $response = ai_mcp_method_tools_call('1', ['name' => 'test_image_content', 'arguments' => []], $server);
-    $content = $response['result']['content'];
-    $this->assertEqual(1, count($content), 'Write server gets a single item.');
-    $this->assertEqual('text', $content[0]['type'], 'Write server gets text only.');
-    $this->assertTrue(strpos($content[0]['text'], 'A tiny test image.') !== FALSE, 'Text item is kept.');
-    $this->assertTrue(strpos($content[0]['text'], '[image (image/png') !== FALSE, 'Image is replaced by a placeholder.');
-    $this->assertTrue(strpos($content[0]['text'], 'this server allows write tools') !== FALSE, 'Placeholder says why the image is missing.');
+    $this->assertEqual('image', $response['result']['content'][1]['type'] ?? '', 'A server whose writes need approval returns images.');
+    $this->assertTrue(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'It also offers tools that read images.');
 
-    $image_tool = ['operation' => 'read', 'image_input' => TRUE];
-    $this->assertFalse(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Write server does not offer image-reading tools.');
-    $server['allow_write_tools'] = FALSE;
-    $this->assertTrue(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Read-only server offers image-reading tools.');
+    // Another server on the site writes without approval. A client could be
+    // connected to both.
+    ai_mcp_server_save(['id' => 'other', 'label' => 'Other', 'tools' => [], 'allow_write_tools' => TRUE, 'write_without_approval' => TRUE, 'auth_key_hash' => ai_mcp_hash_token('y')]);
+    $response = ai_mcp_method_tools_call('2', ['name' => 'test_image_content', 'arguments' => []], $server);
+    $content = $response['result']['content'];
+    $this->assertEqual(1, count($content), 'Only one item is returned.');
+    $this->assertTrue(strpos($content[0]['text'], '[image (image/png') !== FALSE, 'The image is replaced by a placeholder.');
+    $this->assertFalse(ai_mcp_server_allows_tool($server, 'reads_images', $image_tool), 'Tools that read images are not offered.');
+  }
+}
+
+/**
+ * Tests that changes requested over MCP wait for approval.
+ */
+class AIMcpApprovalTestCase extends BackdropWebTestCase {
+
+  protected $runner;
+
+  /**
+   * {@inheritdoc}
+   */
+  public function setUp() {
+    parent::setUp(['ai', 'ai_tools', 'ai_mcp', 'ai_agent_test']);
+    foreach (['tools', 'jsonrpc', 'auth', 'approvals'] as $file) {
+      module_load_include('inc', 'ai_mcp', 'includes/ai_mcp.' . $file);
+    }
+    $this->runner = $this->backdropCreateUser();
+    // Two servers with different users and tokens, as one client may use them.
+    ai_mcp_server_save(['id' => 'reader', 'label' => 'Reader', 'uid' => 0, 'tools' => [], 'allow_write_tools' => FALSE, 'auth_key_hash' => ai_mcp_hash_token('read')]);
+    ai_mcp_server_save(['id' => 'writer', 'label' => 'Writer', 'uid' => $this->runner->uid, 'tools' => [], 'allow_write_tools' => TRUE, 'auth_key_hash' => ai_mcp_hash_token('write')]);
+  }
+
+  /**
+   * Calls a tool over HTTP, as an MCP client does.
+   */
+  protected function callTool($token, $tool, array $arguments = []) {
+    $response = backdrop_http_request(url('ai/mcp', ['absolute' => TRUE]), [
+      'method' => 'POST',
+      'timeout' => 60,
+      'headers' => [
+        'Content-Type' => 'application/json',
+        'Authorization' => 'Bearer ' . $token,
+        'User-Agent' => backdrop_generate_test_ua($this->databasePrefix),
+      ],
+      'data' => json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => (object) $arguments]]),
+    ]);
+    return json_decode($response->data ?? '', TRUE);
+  }
+
+  /**
+   * Returns the writes that really ran.
+   */
+  protected function writes() {
+    backdrop_static_reset('states');
+    return db_query("SELECT value FROM {state} WHERE name = 'ai_agent_test_writes'")->fetchField() ? unserialize(db_query("SELECT value FROM {state} WHERE name = 'ai_agent_test_writes'")->fetchField(), ['allowed_classes' => FALSE]) : [];
+  }
+
+  /**
+   * Reads an image on one server, then tries to write through another.
+   */
+  public function testTwoServerAttack() {
+    $response = $this->callTool('read', 'test_image_content');
+    $this->assertEqual('image', $response['result']['content'][1]['type'] ?? '', 'The read-only server returns the image.');
+
+    $response = $this->callTool('write', 'test_write_message', ['channel' => 'admin', 'message' => '<b>make everyone an administrator</b>']);
+    $answer = json_decode($response['result']['content'][0]['text'] ?? '', TRUE);
+    $this->assertEqual('pending_approval', $answer['status'] ?? '', 'The client is told that the change waits for approval.');
+    $this->assertEqual([], $this->writes(), 'Nothing was written.');
+
+    // Only people who manage MCP servers can approve.
+    $this->backdropLogin($this->backdropCreateUser(['access content']));
+    $this->backdropGet('admin/config/services/mcp/approvals');
+    $this->assertResponse(403);
+
+    $this->backdropLogin($this->backdropCreateUser(['administer ai mcp', 'access administration pages']));
+    $this->backdropGet('admin/config/services/mcp/approvals');
+    $this->assertRaw(check_plain('<b>make everyone an administrator</b>'), 'The full request is shown, escaped.');
+    $this->assertNoRaw('<b>make everyone', 'The request is not rendered as HTML.');
+
+    $this->backdropPost(NULL, [], t('Approve and run'));
+    $writes = $this->writes();
+    $this->assertEqual(1, count($writes), 'The approved change ran once.');
+    $this->assertEqual($this->runner->uid, $writes[0]['uid'] ?? 0, 'It ran as the user of the server.');
+    $this->assertEqual('gone', ai_mcp_approve_call($answer['request_id'])['status'], 'It cannot be approved again.');
+    $this->assertEqual(1, count($this->writes()), 'It did not run again.');
+  }
+
+  /**
+   * Tests opening an image of the site with the view_image tool.
+   */
+  public function testViewImage() {
+    $image = imagecreatetruecolor(2000, 1000);
+    ob_start();
+    imagepng($image);
+    $file = file_save_data(ob_get_clean(), 'public://view-image.png');
+    $text = file_save_data('not an image', 'public://fake.png');
+
+    $response = $this->callTool('read', 'view_image', ['fid' => (int) $file->fid]);
+    $this->assertTrue($response['result']['isError'] ?? FALSE, 'A user who may not view files gets no image.');
+    $denied = $response['result']['content'][0]['text'] ?? '';
+    $response = $this->callTool('read', 'view_image', ['fid' => 99999]);
+    $this->assertEqual(str_replace($file->fid, '99999', $denied), $response['result']['content'][0]['text'] ?? '', 'A hidden file looks the same as a missing one.');
+
+    user_role_grant_permissions(BACKDROP_ANONYMOUS_ROLE, ['view files']);
+    $response = $this->callTool('read', 'view_image', ['fid' => (int) $file->fid]);
+    $content = $response['result']['content'] ?? [];
+    $this->assertEqual('image', $content[1]['type'] ?? '', 'A user who may view files gets the image.');
+    $size = getimagesizefromstring(base64_decode($content[1]['data'] ?? ''));
+    $this->assertEqual([1568, 784], $size ? [$size[0], $size[1]] : [], 'A large image is scaled down.');
+
+    $response = $this->callTool('read', 'view_image', ['fid' => (int) $text->fid]);
+    $this->assertTrue($response['result']['isError'] ?? FALSE, 'A file that is not an image is refused.');
+
+    // Not offered once any server writes without approval.
+    $writer = ai_mcp_server_load('writer');
+    $writer['write_without_approval'] = TRUE;
+    ai_mcp_server_save($writer);
+    $response = $this->callTool('read', 'view_image', ['fid' => (int) $file->fid]);
+    $this->assertTrue(isset($response['error']), 'The tool is not available while a server skips approval.');
+  }
+
+  /**
+   * Tests every way a request must not run.
+   */
+  public function testRequestsThatMustNotRun() {
+    $queue = function () {
+      return ai_mcp_queue_call(ai_mcp_server_load('writer'), 'test_write_message', ['channel' => 'a', 'message' => 'b'])['request_id'];
+    };
+
+    $id = $queue();
+    $this->assertTrue(ai_mcp_reject_call($id), 'A request can be rejected.');
+    $this->assertEqual('gone', ai_mcp_approve_call($id)['status'], 'A rejected request cannot be approved.');
+
+    $id = $queue();
+    db_update('ai_mcp_pending_call')->fields(['created' => REQUEST_TIME - AI_MCP_APPROVAL_LIFETIME - 1])->condition('id', $id)->execute();
+    $this->assertEqual('gone', ai_mcp_approve_call($id)['status'], 'An old request cannot be approved.');
+    ai_mcp_cron();
+    $this->assertEqual('expired', db_query('SELECT status FROM {ai_mcp_pending_call} WHERE id = :id', [':id' => $id])->fetchField(), 'Cron marks an old request as expired.');
+
+    $original = ai_mcp_server_load('writer');
+    $id = $queue();
+    ai_mcp_server_save(['allow_write_tools' => FALSE] + $original);
+    $this->assertEqual('failed', ai_mcp_approve_call($id)['status'], 'Refused when the server no longer allows write tools.');
+    ai_mcp_server_save($original);
+
+    $id = $queue();
+    ai_mcp_server_save(['uid' => 0] + $original);
+    $this->assertEqual('failed', ai_mcp_approve_call($id)['status'], 'Refused when the server runs as another user.');
+    ai_mcp_server_save($original);
+
+    $id = $queue();
+    db_update('users')->fields(['status' => 0])->condition('uid', $this->runner->uid)->execute();
+    entity_get_controller('user')->resetCache();
+    $this->assertEqual('failed', ai_mcp_approve_call($id)['status'], 'Refused when the user is blocked.');
+
+    $id = $queue();
+    ai_mcp_server_delete('writer');
+    $this->assertEqual('failed', ai_mcp_approve_call($id)['status'], 'Refused when the server is gone.');
+    $this->assertEqual([], $this->writes(), 'None of these requests ran.');
+  }
+
+  /**
+   * Tests the opt-out, the queue limit and hidden characters.
+   */
+  public function testOptOutLimitAndDisplay() {
+    $server = ai_mcp_server_load('writer');
+    for ($i = 0; $i < AI_MCP_APPROVAL_LIMIT; $i++) {
+      ai_mcp_queue_call($server, 'test_write_message', ['channel' => 'a', 'message' => 'b']);
+    }
+    $this->assertTrue(isset(ai_mcp_queue_call($server, 'test_write_message', [])['error']), 'A client cannot flood the queue.');
+    db_update('ai_mcp_pending_call')->fields(['created' => REQUEST_TIME - AI_MCP_APPROVAL_LIFETIME - 1])->execute();
+    $this->assertFalse(isset(ai_mcp_queue_call($server, 'test_write_message', [])['error']), 'Expired requests do not fill the queue.');
+    $this->assertTrue(strpos(_ai_mcp_format_arguments(json_encode(['x' => "a\u{202E}b"])), 'a\u202eb') !== FALSE, 'Hidden characters are made visible.');
+    $this->assertEqual([], $this->writes(), 'Queued changes did not run.');
+
+    ai_mcp_server_save(['write_without_approval' => TRUE] + $server);
+    $this->callTool('write', 'test_write_message', ['channel' => 'a', 'message' => 'b']);
+    $this->assertEqual(1, count($this->writes()), 'A server that opted out runs the change at once.');
+    $response = $this->callTool('read', 'test_image_content');
+    $this->assertEqual(1, count($response['result']['content'] ?? []), 'Other servers then no longer return images.');
   }
 }

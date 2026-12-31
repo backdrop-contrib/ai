@@ -99,6 +99,43 @@ class AIToolsRegistryTestCase extends BackdropWebTestCase {
   }
 
   /**
+   * Tests that the Tool Explorer runs write tools only when that is allowed.
+   */
+  public function testExplorerWriteTools() {
+    module_load_include('inc', 'ai_tools', 'includes/explorer');
+    $run = function (array $tools, $allow_write) {
+      form_clear_error();
+      $form_state = form_state_defaults();
+      $form_state['values'] = [
+        'model' => 'agent_test/gpt-4o-mini',
+        'selected_tools' => backdrop_map_assoc($tools),
+        'prompt' => 'Send a message.',
+        'temperature' => 0.3,
+        'max_tokens' => 1024,
+        'allow_write_tools' => $allow_write,
+      ];
+      ai_tools_explorer_form_validate([], $form_state);
+      if (form_get_errors()) {
+        return 'REFUSED';
+      }
+      ai_tools_explorer_form_submit([], $form_state);
+      return implode("\n", array_column($form_state['storage']['steps'], 'body'));
+    };
+
+    $output = $run(['test_write_message'], 0);
+    $this->assertTrue(strpos($output, 'test_write_message') !== FALSE, 'The model asked for the write tool.');
+    $this->assertTrue(strpos($output, 'Not run: test_write_message') !== FALSE, 'The write tool is refused by default.');
+    $this->assertEqual(0, count(state_get('ai_agent_test_writes', [])), 'Nothing was written.');
+
+    $output = $run(['test_write_message'], 1);
+    $this->assertTrue(strpos($output, 'test_write_message') !== FALSE && strpos($output, 'Not run') === FALSE, 'The write tool runs when it is allowed.');
+    $this->assertEqual(1, count(state_get('ai_agent_test_writes', [])), 'The write really ran, once.');
+
+    $this->assertEqual($run(['ai_image_to_text', 'test_write_message'], 1), 'REFUSED', 'Tools that read images cannot be combined with write tools.');
+    form_clear_error();
+  }
+
+  /**
    * Tests the shared write and image-input tool checks.
    */
   public function testToolClassification() {

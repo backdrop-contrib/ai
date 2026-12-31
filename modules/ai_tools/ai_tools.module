@@ -160,7 +160,7 @@ function ai_tools_is_write_tool(array $tool) {
 }
 
 /**
- * Whether a tool returns what a model read in an image.
+ * Whether a tool returns an image, or what a model read in one.
  *
  * Text in an image can carry injected instructions, so these tools are kept
  * out of any run that can also write without a person approving it.
@@ -239,8 +239,9 @@ function ai_tools_dispatch_content($name, array $arguments) {
  * images. Build image items with ai_tools_image_content_from_file().
  *
  * Images are a prompt-injection channel: a model reads any text drawn in
- * them. MCP servers that allow write tools get a text placeholder instead of
- * the image. See docs/prompt-injection.md in the ai module.
+ * them. While an MCP server on the site runs write tools without approval,
+ * MCP clients get a text placeholder instead of the image. See
+ * docs/prompt-injection.md in the ai module.
  *
  * @code
  * $image = ai_tools_image_content_from_file($file);

@@ -177,6 +177,16 @@ function ai_menu() {
     'type' => MENU_DEFAULT_LOCAL_TASK,
     'weight' => -10,
   ];
+  $items['admin/config/ai/settings/providers/add'] = array(
+    'title' => 'Add Provider',
+    'description' => 'Add a new AI provider.',
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => ['ai_add_providers_form'],
+    'access arguments' => ['administer site configuration'],
+    'file' => 'ai.admin.inc',
+    'type' => MENU_CALLBACK,
+    'weight' => -10,
+  );
 
   $items['admin/config/ai/settings/capabilities'] = [
     'title' => 'Model Capabilities',
@@ -513,6 +523,26 @@ function ai_menu_local_tasks_alter(&$data, $router_item, $root_path) {
       }
     }
   }
+  // Add an action linking to node/add to all pages.
+  if ($root_path === 'admin/config/ai/settings' && !empty($router_item['path']) ) {
+    backdrop_add_library('system', 'backdrop.ajax');
+    $data['actions']['output'][] = array(
+      '#theme' => 'menu_local_task',
+      '#link' => array(
+        'title' => t('Add provider'),
+        'href' => 'admin/config/ai/settings/providers/add',
+        'localized_options' => array(
+          'attributes' => array(
+            'title' => t('Add content'),
+            'class' => array('use-ajax'),
+            'data-dialog' => TRUE,
+            'data-dialog-options' => json_encode(array('width' => 700)),
+          ),
+        ),
+      )
+    );
+  }
+
 }
 
 /**

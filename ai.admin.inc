@@ -428,3 +428,79 @@ function ai_logging_form_submit($form, &$form_state) {
 
   backdrop_set_message(t('API logging settings saved.'));
 }
+
+function ai_add_providers_form($form, &$form_state) {
+  $backdrop_version = explode('.', BACKDROP_CORE_COMPATIBILITY);
+  $filters = array(
+    'version' => $backdrop_version[0],
+    'type' => 'module',
+  );
+  module_load_include('inc', 'installer', 'installer.pages');
+  module_load_include('inc', 'installer', 'installer.browser');
+
+  // Add filters.
+    $filters['text'] = 'ai provider';
+  $filters['items_per_page'] = 900;
+  $filters['page'] = isset($_GET['page']) ? $_GET['page'] : 0;
+
+  $results = installer_browser_fetch_results($filters);
+  $projects = isset($results['projects']) ? $results['projects'] : $results;
+  $form_state['projects'] = $projects;
+
+  $provider_options = array();
+  foreach ($projects as $key => $project) {
+    if (!is_array($project)) {
+      continue;
+    }
+
+    $name = isset($project['name']) ? $project['name'] : $key;
+    if (strpos($name, 'ai_provider_') !== 0) {
+      continue;
+    }
+
+    $provider_options[$name] = array(
+      'title' => isset($project['title']) ? $project['title'] : $name,
+    );
+  }
+
+  $form['providers'] = array(
+    '#type' => 'tableselect',
+    '#header' => array(
+      'title' => t('Provider'),
+    ),
+    '#options' => $provider_options,
+    '#empty' => t('No AI providers are available.'),
+  );
+
+  $form['actions'] = ['#type' => 'actions'];
+  $form['actions']['submit'] = [
+    '#type' => 'submit',
+    '#value' => t('Add Provider'),
+  ];
+  $form['actions']['cancel'] = [
+    '#type' => 'link',
+    '#title' => t('Cancel'),
+    '#href' => '',
+    '#attributes' => [
+      'class' => ['button', 'button-secondary', 'form-submit', 'dialog-cancel'],
+    ],
+  ];
+
+  return $form;
+}
+
+function ai_add_providers_form_submit($form, &$form_state) {
+  $selected_providers = array_keys(array_filter($form_state['values']['providers']));
+  if (empty($selected_providers)) {
+    backdrop_set_message(t('No providers were selected.'), 'warning');
+    return;
+  }
+
+  module_load_include('inc', 'installer', 'installer.manager');
+  $form_state['projects'] = array_intersect_key($form_state['projects'], array_flip($selected_providers) );
+  // installer_manager_install_form_validate($form, $form_state);
+  installer_manager_install_form_submit($form, $form_state);
+
+  dpm($form_state['projects'], 'Selected Providers');
+  backdrop_set_message(t('Selected providers have been added. You can now enable and configure them.'));
+}

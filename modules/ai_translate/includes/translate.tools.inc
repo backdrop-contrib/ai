@@ -199,6 +199,7 @@ function ai_translate_tool_list_untranslated_nodes(array $parameters) {
   // Query published nodes in translatable types not already in the target language.
   $query = db_select('node', 'n')
     ->fields('n', ['nid', 'title', 'type', 'langcode', 'tnid', 'created'])
+    ->addTag('node_access')
     ->condition('n.status', NODE_PUBLISHED)
     ->condition('n.type', $types, 'IN')
     ->condition('n.langcode', $target_langcode, '!=')

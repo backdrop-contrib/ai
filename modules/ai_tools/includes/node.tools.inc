@@ -214,6 +214,27 @@ function ai_tools_execute_get_node_info(array $args) {
   ];
 }
 
+/**
+ * Leaves out unpublished nodes the current user could not open anyway.
+ *
+ * The 'node_access' query tag does not look at the published status.
+ *
+ * @param SelectQuery $query
+ *   A query on {node} with the alias 'n'.
+ */
+function ai_tools_limit_unpublished_nodes($query) {
+  global $user;
+  if (user_access('bypass node access') || user_access('administer nodes') || user_access('view any unpublished content')) {
+    return;
+  }
+  if (user_access('view own unpublished content') && $user->uid) {
+    $query->condition(db_or()->condition('n.status', 1)->condition('n.uid', $user->uid));
+  }
+  else {
+    $query->condition('n.status', 1);
+  }
+}
+
 function ai_tools_execute_search_nodes(array $args) {
   $query_text = trim($args['query'] ?? '');
   if ($query_text === '') {
@@ -228,19 +249,12 @@ function ai_tools_execute_search_nodes(array $args) {
     ->orderBy('n.changed', 'DESC')
     ->range(0, $limit);
 
-  // Unpublished nodes only appear to users who could open them anyway.
-  global $user;
   $include_unpublished = !isset($args['include_unpublished']) || !empty($args['include_unpublished']);
   if (!$include_unpublished) {
     $q->condition('n.status', 1);
   }
-  elseif (!user_access('bypass node access') && !user_access('administer nodes')) {
-    if (user_access('view own unpublished content') && $user->uid) {
-      $q->condition(db_or()->condition('n.status', 1)->condition('n.uid', $user->uid));
-    }
-    else {
-      $q->condition('n.status', 1);
-    }
+  else {
+    ai_tools_limit_unpublished_nodes($q);
   }
 
   $search_or = db_or()

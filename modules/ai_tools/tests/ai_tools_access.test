@@ -1,0 +1,102 @@
+<?php
+
+/**
+ * @file
+ * Tests that tools only return content the current user may see.
+ */
+
+class AIToolsAccessTestCase extends BackdropWebTestCase {
+
+  protected $profile = 'testing';
+
+  public function setUp() {
+    parent::setUp(['entity_plus', 'paragraphs', 'language', 'translation', 'node_access_test', 'ai', 'ai_tools', 'ai_paragraphs_tools', 'ai_translate', 'ai_agent_test']);
+    node_access_rebuild();
+  }
+
+  /**
+   * Runs a tool as a user.
+   */
+  protected function runTool($account, $tool, array $args) {
+    global $user;
+    $original = $user;
+    $user = $account;
+    $result = json_decode(ai_tools_dispatch($tool, $args), TRUE);
+    $user = $original;
+    return $result;
+  }
+
+  /**
+   * Unpublished nodes are only listed for people who may open them.
+   */
+  public function testUnpublishedNodes() {
+    // Most sites have no node access module, and then the 'node_access' query
+    // tag filters nothing.
+    module_disable(['node_access_test']);
+    node_access_rebuild();
+    $this->backdropCreateContentType(['type' => 'article']);
+    $author = $this->backdropCreateUser(['access content', 'access content overview', 'view own unpublished content']);
+    $other = $this->backdropCreateUser(['access content', 'access content overview']);
+    $draft = $this->backdropCreateNode(['type' => 'article', 'status' => 0, 'uid' => $author->uid, 'title' => 'Secret draft']);
+    foreach (['list_content_entities' => ['status' => 0], 'search_nodes' => ['query' => 'Secret']] as $tool => $args) {
+      $this->assertEqual([], $this->runTool($other, $tool, $args)['results'] ?? NULL, "$tool hides a draft from other people.");
+      $this->assertEqual($draft->nid, $this->runTool($author, $tool, $args)['results'][0]['nid'] ?? 0, "$tool shows a draft to its author.");
+    }
+  }
+
+  /**
+   * The untranslated list follows node access grants.
+   */
+  public function testUntranslatedNodes() {
+    state_set('node_access_test_private', TRUE);
+    language_save((object) ['langcode' => 'de', 'name' => 'German', 'direction' => 0, 'enabled' => TRUE]);
+    $this->backdropCreateContentType(['type' => 'article', 'settings' => ['language' => TRANSLATION_ENABLED]]);
+    $reader = $this->backdropCreateUser(['access content', 'use ai translate']);
+    $public = $this->backdropCreateNode(['type' => 'article', 'langcode' => 'en', 'body' => ['en' => [['value' => 'x']]], 'private' => FALSE]);
+    $this->backdropCreateNode(['type' => 'article', 'langcode' => 'en', 'body' => ['en' => [['value' => 'x']]], 'private' => TRUE]);
+    $result = $this->runTool($reader, 'list_untranslated_nodes', ['target_langcode' => 'de']);
+    $this->assertEqual([$public->nid], array_column($result['nodes'] ?? [], 'nid'), 'Only the node the user may see is listed.');
+  }
+
+  /**
+   * Paragraph tools leave out fields the user may not see.
+   */
+  public function testParagraphFields() {
+    $this->backdropCreateContentType(['type' => 'article']);
+    $bundle = (object) ['bundle' => 'box', 'name' => 'Box', 'label' => '', 'description' => '', 'allow_unpublish' => 0, 'locked' => 0];
+    paragraphs_bundle_save($bundle);
+    foreach (['field_open', 'field_hidden'] as $name) {
+      field_create_field(['field_name' => $name, 'type' => 'text']);
+      field_create_instance(['field_name' => $name, 'entity_type' => 'paragraphs_item', 'bundle' => 'box']);
+    }
+    field_create_field(['field_name' => 'field_boxes', 'type' => 'paragraphs', 'cardinality' => -1]);
+    field_create_instance(['field_name' => 'field_boxes', 'entity_type' => 'node', 'bundle' => 'article']);
+    $node = $this->backdropCreateNode(['type' => 'article']);
+    $item = entity_create('paragraphs_item', ['field_name' => 'field_boxes', 'bundle' => 'box']);
+    $item->setHostEntity('node', $node);
+    $item->field_open[LANGUAGE_NONE][0]['value'] = 'open text';
+    $item->field_hidden[LANGUAGE_NONE][0]['value'] = 'hidden text';
+    $item->save();
+
+    $account = $this->backdropCreateUser(['access content', 'bypass node access', 'access content overview']);
+    $args = ['host_type' => 'node', 'host_id' => (int) $node->nid];
+    $edit = ['item_id' => (int) $item->item_id, 'field_values' => ['field_open' => 'changed']];
+    $json = json_encode($this->runTool($account, 'get_paragraphs', $args));
+    $this->assertTrue(strpos($json, 'open text') && strpos($json, 'hidden text'), 'Both fields are returned at first.');
+
+    state_set('ai_agent_test_hidden_fields', ['field_hidden']);
+    $json = json_encode($this->runTool($account, 'get_paragraphs', $args));
+    $this->assertTrue(strpos($json, 'open text') && !strpos($json, 'hidden text'), 'A hidden field inside a paragraph is left out.');
+
+    state_set('ai_agent_test_hidden_fields', ['field_boxes']);
+    $json = json_encode($this->runTool($account, 'get_paragraphs', $args));
+    $this->assertFalse(strpos($json, 'open text'), 'Paragraphs in a hidden field are left out.');
+    $result = $this->runTool($account, 'edit_paragraph', $edit);
+    $this->assertTrue(isset($result['error']), 'A paragraph in a locked field cannot be edited.');
+
+    state_set('ai_agent_test_hidden_fields', []);
+    $result = $this->runTool($account, 'edit_paragraph', $edit);
+    $this->assertEqual('updated', $result['status'] ?? '', 'It can be edited when the field is open.');
+  }
+
+}

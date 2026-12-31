@@ -131,6 +131,11 @@ watchdog('ai_example', 'Request failed for model @model: @message', [
   - `ai_image_to_text`
   - `ai_tools_execute_image_to_text`
 - Tool executors must validate IDs, permissions/access, MIME/type, and size before sending local content to AI providers.
+- Every new or changed tool must only show or change what the current user may see or change. The tool's `permission` is not enough:
+  - Check each item: `node_access()`, `file_access()` or the entity's own access check, and `field_access()` for every field value. For a paragraph, also check the field that holds it.
+  - In lists of nodes, use `addTag('node_access')` and `ai_tools_limit_unpublished_nodes()`. The tag does not look at the published status.
+  - Give the same error for an item the user may not see as for a missing one.
+  - Add a test that runs the tool as a user without access. It must fail when the check is removed.
 - Tool results should be arrays; dispatcher JSON-encodes them.
 
 ## Field Automator
